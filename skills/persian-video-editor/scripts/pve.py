@@ -9,7 +9,9 @@ import sys
 import tempfile
 import uuid
 
-from media import HERE, extract, file_id, inspect_video, probe, recognize, render, run
+from editorial import direct
+from media import HERE, extract, file_id, inspect_video, probe, recognize, reference_profile, render, run
+from vision import face_profile
 from timeline import FPS, STYLES, compile_plan, number, require, speech_review, srt, suggest, transcript
 
 
@@ -27,26 +29,54 @@ def prepare(args):
     folder, source = args.project.resolve(), args.video.resolve(strict=True)
     require(source.is_file(), "Expected an input video")
     require(not folder.exists(), "Use a new project directory. Reuse an existing one with render.")
+    require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
     info = probe(source)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "audio.wav"
         silence = extract(source, wav)
-        raw, issues = (read(args.words), []) if args.words else recognize(wav, args.model)
+        if args.words:
+            raw = read(args.words)
+            phrases = raw.get("phrases") if isinstance(raw, dict) else None
+        else:
+            raw, issues, phrases = recognize(wav, args.model, read(args.dialogue) if args.dialogue else None)
         words = transcript(raw, info["duration"])
     if info["rotation"] % 180:
         info["width"], info["height"] = info["height"], info["width"]
     cuts, flags, events = suggest(words, silence, args.style)
-    if args.model:
+    origin = "supplied" if args.words else "aligned" if args.dialogue else "model"
+    if origin == "model":
         uncertain, events = speech_review(raw, words, events)
         flags.extend(issues + uncertain)
+    profile = {}
+    if args.reference:
+        ref = args.reference.resolve(strict=True)
+        profile = reference_profile(ref, probe(ref, require_audio=False)["duration"])
+        profile["sha256"] = file_id(ref)
+    framing = {}
+    if args.face_model:
+        framing = face_profile(source, info, args.face_model, run)
+    fit = framing.get("fit", "contain" if info["width"]/info["height"] > .72 else "crop")
+    lower = fit == "crop" and framing.get("face_bounds", [0,0,0,1])[3] <= .51
+    beats, ideas, contexts = direct(words, cuts, info["duration"], events, profile.get("cue_spacing", 3.5))
+    for event in events.copy():
+        roles = contexts[event["anchor"]]["roles"]
+        if event["kind"] == "stat" and any(role in roles for role in ("contrast", "question", "qualification")):
+            flags.append(dict(reason="verify number in context", anchor=event["anchor"], proposal=event))
+            events.remove(event)
+    if args.auto_cues and origin != "model" and args.style != "minimal":
+        events.extend(x["proposal"] for x in ideas if not x["needs_review"])
     data = dict(schema=1, source={**info, "path": str(source), "sha256": file_id(source)},
-                style=args.style, fit="contain" if info["width"]/info["height"] > .72 else "crop",
-                focus_x=.5, caption_position="bottom", cuts=cuts, corrections=[],
-                transcript_source="model" if args.model else "supplied",
-                review=flags, words=words, events=events)
+                style=args.style, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing,
+                caption_position="bottom", layout=args.layout or ("lower" if lower else "classic"),
+                motion=args.motion or profile.get("motion", "color"), accent=profile.get("accent"),
+                reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
+                review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
+    compile_plan(data)
     folder.mkdir(parents=True)
     write(folder/"edit.json", data)
-    print(f"{folder/'edit.json'} | {len(words)} words, {len(cuts)} quiet gaps, {len(flags)} items to review")
+    held = sum(x["needs_review"] for x in ideas)
+    print(f"{folder/'edit.json'} | {len(words)} words, {len(cuts)} quiet gaps, "
+          f"{len(flags)} transcript flags, {len(ideas)} cue ideas ({held} sensitive)")
 
 
 def preview(plan, seconds):
@@ -71,7 +101,7 @@ def review_page(plan):
     links = []
     for g in plan["captions"]:
         line = html.escape(" ".join(w["text"] for w in g["words"]))
-        links.append(f'<button data-t="{g["start"]}"><bdi>{g["start"]:.2f}</bdi> {line}</button>')
+        links.append(f'<button data-t="{g["start"]}" data-end="{g["end"]}"><bdi>{g["start"]:.2f}</bdi> <bdi dir="auto">{line}</bdi></button>')
     return """<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>بازبینی تدوین فارسی</title><style>
@@ -79,14 +109,17 @@ body{background:#10232b;color:#f5fbfb;font:17px/2 Tahoma,sans-serif;margin:3vw a
 main{display:grid;grid-template-columns: minmax(240px,36%) 1fr;gap:24px}
 video{width:100%;max-height:78vh;border-radius:20px;background:#000}section{max-height:75vh;overflow:auto}
 button{font:inherit;cursor:pointer;background:#193941;color:#fff;display:block;width:100%;margin-bottom:6px;
-border-radius:8px;border:0;text-align:right;padding:8px 14px}button:hover,button:focus{background:#29666a}
-bdi{color:#7df2cc;padding-left:1em;font-size:14px}
+border-radius:8px;border:0;text-align:right;padding:8px 14px}button:hover,button:focus,button.active{background:#29666a}
+button>bdi:first-child{color:#7df2cc;padding-left:1em;font-size:14px}
 @media(max-width:600px){main{display:block}video{height:55vh}section{max-height:none}}
 </style><h2>بازبینی تدوین فارسی</h2><p>برای شنیدن هر عبارت، روی متن آن بزنید.</p>
 <main><video src="video.mp4" controls playsinline></video><section>""" + "".join(links) + """
 </section></main><script>
 const v=document.querySelector("video");
-document.querySelectorAll("button").forEach(b=>b.onclick=()=>{v.currentTime=+b.dataset.t;v.play()});
+const buttons=document.querySelectorAll("button");
+buttons.forEach(b=>b.onclick=()=>{v.currentTime=+b.dataset.t;v.play()});
+v.ontimeupdate=()=>buttons.forEach(b=>b.classList.toggle("active",
+  +b.dataset.t<=v.currentTime && v.currentTime<+b.dataset.end));
 </script></html>"""
 
 
@@ -114,7 +147,7 @@ def export(args):
         work = Path(temp)
         pack = work/"result"
         pack.mkdir()
-        info = render(source, root, plan, work, args.width, pack/"video.mp4")
+        info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
         write(pack/"checks.json", dict(media=info, warnings=plan["warnings"], source_review=data.get("review", []),
@@ -135,6 +168,8 @@ def doctor():
     print(run(["node", str(HERE/"overlay.mjs"), "--doctor"]).stdout.decode("utf8"))
     require((HERE.parent/"assets/Vazirmatn-VF.woff2").is_file(), "Bundled font not found")
     from importlib.util import find_spec
+    print("Vision runtime installed" if find_spec("onnxruntime") and find_spec("numpy")
+          else "Install optional vision runtime for --face-model and --portrait-model")
     print("Local ASR installed" if find_spec("faster_whisper") else "Use --words or install optional ASR")
 
 
@@ -152,9 +187,16 @@ def main():
             mode = sub.add_mutually_exclusive_group(required=True)
             mode.add_argument("--model", type=Path, help="Local multilingual faster-whisper directory")
             mode.add_argument("--words", type=Path, help="Timed transcript JSON")
+            sub.add_argument("--dialogue", type=Path, help="Reviewed speech windows to align with --model")
+            sub.add_argument("--reference", type=Path, help="Local reference for color, motion and spacing")
+            sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
+            sub.add_argument("--auto-cues", action="store_true", help="Apply unambiguous ideas on reviewed text")
+            sub.add_argument("--layout", choices=["classic", "lower"])
+            sub.add_argument("--motion", choices=["color", "lift", "underline"])
         sub.add_argument("project", type=Path)
         sub.add_argument("--style", choices=STYLES, default=None if action=="render" else STYLES[0])
         if action != "plan":
+            sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for backdrop cues")
             sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
             sub.add_argument("--width", type=int, choices=[360,540,720,1080], default=1080)
     args = parser.parse_args()

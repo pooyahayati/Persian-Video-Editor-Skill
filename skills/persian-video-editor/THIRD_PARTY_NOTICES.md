@@ -8,6 +8,10 @@ The script and timeline implementations here are independent adaptations. Keep t
 
 Vazirmatn is distributed under [SIL Open Font License 1.1](assets/OFL.txt). Its file is unmodified. The package manifest and lockfile identify Puppeteer Core (Apache-2.0) and its dependencies. Optional faster-whisper is MIT. Installed external tools, downloaded models and user media have separate terms.
 
+## Optional vision components
+
+The editor accepts local model files from [Ultra-Light-Fast-Generic-Face-Detector-1MB](https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB/tree/dffdddda9794a50607cba8f318507a28c1c27cab) and [Xenova/modnet](https://huggingface.co/Xenova/modnet/tree/fa2fa546052fba4c08921230a26cc69a333fca12) for offline inference with NumPy and ONNX Runtime. See the [original MODNet project](https://github.com/ZHKKKe/MODNet). Model files are separate downloads. Check the upstream terms for the intended use before obtaining them.
+
 ## Original MIT notices
 
 Copyright (c) 2026 Alireza Aliniya

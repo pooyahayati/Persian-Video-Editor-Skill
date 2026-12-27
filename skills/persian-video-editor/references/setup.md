@@ -9,7 +9,7 @@ npm ci --ignore-scripts
 python -B scripts/pve.py doctor
 ```
 
-The included font is local. The renderer launches its own headless browser profile and works offline. Render-only usage and input via --words use Python's standard library. The output is 30 fps portrait. The width flag accepts 360, 540, 720 or 1080 pixels. Small frames speed preview work.
+The included font is local. The renderer launches its own headless browser profile and works offline. Rendering without vision and planning from --words without face detection use Python's standard library. The output is 30 fps portrait. The width flag accepts 360, 540, 720 or 1080 pixels. Small frames speed preview work.
 
 ## Optional speech input
 
@@ -23,10 +23,46 @@ python -B scripts/pve.py plan "D:/media/recording.mp4" "D:/media/project" --mode
 
 Substitute absolute paths outside the skill for these examples. Use the same model directory in both commands. Review names, digits, verbs and sentence endings. Smaller models can make serious errors in Persian. If recognition is unreliable, use a larger local multilingual model as appropriate or supply corrected word timestamps. No silent provider fallback. The host agent's own data handling and usage are separate.
 
+## Optional local vision
+
+For face-guided framing or behind-subject titles, use an isolated Python 3.12 environment. The two optional features are independent. Base editing still works without these packages. Models and recordings stay outside the skill. No automatic download is performed.
+
+```sh
+python -m pip install -r requirements-vision.txt
+```
+
+Obtain only the components you need after checking [upstream terms](../THIRD_PARTY_NOTICES.md#optional-vision-components). Use these exact pinned ONNX weights. The program checks the SHA-256 digest before inference. No provider credentials are needed.
+
+- [UltraFace RFB 320](https://raw.githubusercontent.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB/dffdddda9794a50607cba8f318507a28c1c27cab/models/onnx/version-RFB-320.onnx) as `face.onnx`, SHA-256 `34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017`.
+- [MODNet](https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx) as `portrait.onnx`, SHA-256 `07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9`.
+
+```sh
+python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --face-model "D:/models/face.onnx" --auto-cues
+python -B scripts/pve.py render "lesson" --portrait-model "D:/models/portrait.onnx" --preview 10 --width 540
+```
+
+Add the desired backdrop to the project before rendering. Omit the portrait flag if no backdrop is used. See [events and alignment](editing.md) for examples. The doctor checks the runtime, while model verification happens when each model is actually used.
+
 ## Diagnosis
 
 - Missing browser/module: check PVE_CHROME and run npm ci with the shipped lockfile in this directory.
-- Missing speech model: pass a model directory, not a model nickname. A transcript with only sentence timings is insufficient for real word highlighting.
+- Missing speech model: pass a model directory, not a model nickname. For a checked sentence transcript pass reviewed windows via --dialogue with --model.
 - Wrong clip or sample: verify the source path, keep source unchanged and replan in a fresh directory.
 - Invalid timing: check joins, adjacent spans, active event durations and manual corrections. Fix the root project file; rerender.
 - Output too busy: restore breathing pauses, remove unhelpful cards, or use minimal. Check actual device cropping. Never present an incomplete render as a finished video.
+
+
+## Local film regression
+
+The repository includes an opt-in `tests/film.py` run from the repository root. Supply a short single-speaker portrait clip with the face high in frame and a reference clip. Use a JSON list of checked subtitle strings and a separate recipe. Each window is [start second, end second, first line index, exclusive last line index] using zero-based indices. Include a short backdrop at a valid word clear of other events. The fixture needs at least one unambiguous teaching cue elsewhere, and no cuts through a subtitle line. Use a new destination outside the repository. Example recipe for four lines with suitable speech at these times follows.
+
+```json
+{"windows":[[0,7.3,0,2],[7.3,14,2,4]],"motion":"lift",
+ "events":[{"kind":"backdrop","anchor":"w1","title":"شروع","duration":1.5}]}
+```
+
+```sh
+python -B tests/film.py --source "input.mp4" --reference "style.mp4" --dialogue "lines.json" --recipe "recipe.json" --model "D:/models/small" --models "D:/models" --dest "D:/tests/fresh-run"
+```
+
+This checks local alignment, framing, visual suggestions, masks, subtitle counts, full decoding, timing and source integrity. Inspect the exported imagery and listen to the voice separately. Keep media, private paths, test outputs and weights out of the repository.

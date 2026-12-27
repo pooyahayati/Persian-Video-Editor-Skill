@@ -1,6 +1,7 @@
 // Transparent, deterministic overlay. The page has no network access or file URL.
 import {spawn} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
+import {dirname,join} from "node:path";
 import {once} from "node:events";
 import puppeteer from "puppeteer-core";
 
@@ -26,7 +27,8 @@ async function setup(p, face) {
   await font.load();
   document.fonts.add(font);
   await document.fonts.ready;
-  document.body.className = p.style+" "+p.position;
+  document.body.className = [p.style,p.position,p.layout,p.motion].join(" ");
+  if(p.accent) document.querySelector("main").style.setProperty("--color",p.accent);
   document.querySelector("main").style.transform = "scale("+(p.width/1080)+")";
   const captions = document.querySelector("#caption"), visual = document.querySelector("#visual");
   function el(parent, tag, klass, text) {
@@ -46,9 +48,41 @@ async function setup(p, face) {
       throw Error("Text too long: shorten a caption or graphic");
   }
   function number(n) { return n.toLocaleString("fa-IR",{maximumFractionDigits:4}); }
+  function illustration(event) {
+    const paths={
+      clock:"M32 6a26 26 0 1 1 0 52a26 26 0 1 1 0-52 M32 16v17l11 6",
+      search:"M27 7a20 20 0 1 1 0 40a20 20 0 1 1 0-40 M42 42l15 15 M17 30l7 6 13-16",
+      bolt:"M37 4L11 37h19l-3 23 27-35H34z",
+      steps:"M6 52h18V38h15V24h17 M10 28L32 6 M16 6h16v16",
+      note:"M13 6h26l12 12v40H13z M38 6v14h13 M22 31h20 M22 42h15",
+      mail:"M6 14h52v36H6z M6 16l26 20 26-20 M7 49l16-17 M57 49L41 32",
+      tools:"M53 8l-11 11 4 7 11-11a16 16 0 0 1-20 21L17 56a7 7 0 0 1-10-10l20-20A17 17 0 0 1 53 8z M13 50l2-2",
+      compare:"M6 19h49L43 7 M55 19L43 31 M58 45H9l12 12 M9 45l12-12"
+    };
+    const panel=el(visual,"div","panel illustration");
+    const holder=el(panel,"div","icon");
+    const ns="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(ns,"svg"), path=document.createElementNS(ns,"path");
+    svg.setAttribute("viewBox","0 0 64 64");
+    path.setAttribute("d",paths[event.icon]);
+    svg.append(path);
+    holder.append(svg);
+    const copy=el(panel,"div","copy");
+    fit(el(copy,"div","label",event.title),110);
+    if(event.detail) fit(el(copy,"div","detail",event.detail),130);
+    if(panel.scrollWidth>panel.clientWidth+1) throw Error("Illustration exceeds safe width");
+  }
   function build(event) {
     visual.replaceChildren();
+    visual.className="";
     if (!event) return;
+    if(event.kind==="backdrop") {
+      visual.className="behind";
+      el(visual,"div","orbit");
+      fit(el(visual,"div","backtitle",event.title),240);
+      return;
+    }
+    if(event.kind==="illustration") return illustration(event);
     if (["inset","focus"].includes(event.kind)) {
       if(event.kind==="focus") {
         const ring=el(visual,"span","ring");
@@ -87,33 +121,45 @@ async function setup(p, face) {
       throw Error("Graphic exceeds safe area: shorten text");
   }
   let prevGroup, prevEvent, prevKey;
-  window.draw = frame => {
+  window.draw = (frame,mask) => {
     const t=frame/p.fps;
     const group=p.captions.find(c=>c.start<=t && t<c.end);
     const active=group?.words.findIndex(w=>w.start<=t && t<w.end);
     const event=p.events.find(e=>e.kind!=="zoom" && e.start<=t && t<e.end);
     const phase=event?Math.min(1,(t-event.start)*7):0;
-    const key=[group?.start,active,event?.start,phase].join("/");
+    const word=group?.words[active];
+    const progress=word && p.motion!=="color" ? Math.min(1,(t-word.start)*9) : 1;
+    const key=[group?.start,active,event?.start,phase,progress,mask?frame:null].join("/");
     if (key===prevKey) return false;
     prevKey=key;
     if(group!==prevGroup) {
       captions.replaceChildren();
       captions.hidden=!group;
       if(group) {
-        for(const word of group.words){
-          const wordBox=el(captions,"bdi","word",word.text);
-          wordBox.dir=/[a-z]/i.test(word.text)&&!/[\u0600-\u06ff]/.test(word.text)?"ltr":"auto";
+        const latin=w=>/[a-z]/i.test(w.text)&&!/[\u0600-\u06ff]/.test(w.text);
+        const english=group.words.every(latin);
+        captions.style.direction=english?"ltr":"rtl";
+        let run;
+        for(const w of group.words){
+          if (!english && latin(w)) run ??= el(captions,"span","latin");
+          else run=null;
+          const wordBox=el(run||captions,"bdi","word",w.text);
+          wordBox.dir=latin(w)?"ltr":"auto";
         }
         captions.style.fontSize="";
-        fit(captions,280);
+        fit(captions,p.layout==="lower"?218:280);
       }
       prevGroup=group;
     }
-    Array.from(captions.children).forEach((w,i)=>w.classList.toggle("on",i===active));
+    captions.style.setProperty("--rise",(-8*Math.sin(.66*Math.PI*progress))+"px");
+    captions.style.setProperty("--draw",String(.15+.85*progress));
+    captions.querySelectorAll(".word").forEach((w,i)=>w.classList.toggle("on",i===active));
     if(prevEvent!==event) { build(event); prevEvent=event; }
+    visual.style.maskImage=mask?"url(data:image/png;base64,"+mask+")":"none";
     if(event) {
       const ease=1-(1-phase)**3;
       visual.style.opacity=.65+.35*ease;
+      visual.style.setProperty("--enter",String(.86+.14*ease));
       visual.style.transform="translateY("+((1-ease)*16)+"px)";
     }
     return true;
@@ -133,8 +179,11 @@ try {
     {stdio:["pipe","ignore","inherit"],windowsHide:true});
   const done=once(encoder,"close");
   let png;
+  const backdrops=plan.events.filter(e=>e.kind==="backdrop");
   for(let i=0;i<plan.frames;i++){
-    const changed=await page.evaluate(frame=>window.draw(frame),i);
+    const masked=backdrops.some(e=>i/plan.fps>=e.start && i/plan.fps<e.end);
+    const mask=masked?readFileSync(join(dirname(input),"mask-"+i+".png")).toString("base64"):null;
+    const changed=await page.evaluate((frame,mask)=>window.draw(frame,mask),i,mask);
     if(changed || !png) png=await page.screenshot({omitBackground:true,type:"png"});
     if(!encoder.stdin.write(png)) await once(encoder.stdin,"drain");
   }

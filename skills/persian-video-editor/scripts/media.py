@@ -28,19 +28,19 @@ def file_id(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def probe(path):
+def probe(path, require_audio=True):
     meta = json.loads(run(["ffprobe", "-v", "error", "-show_format", "-show_streams",
                            "-of", "json", str(path.resolve())]).stdout)
     video = next((s for s in meta["streams"] if s["codec_type"] == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
     audio = next((s for s in meta["streams"] if s["codec_type"] == "audio"), None)
-    require(video and audio, "Expected a recording with video and audio")
+    require(video and (audio or not require_audio), "Expected a recording with video and audio")
     require("duration" in meta["format"], "Source has no measurable duration")
     return dict(duration=float(meta["format"]["duration"]), width=video["width"],
                 height=video["height"], fps=video.get("avg_frame_rate"),
                 rotation=next((x["rotation"] for x in video.get("side_data_list", [])
                                if "rotation" in x), 0),
-                audio_seconds=float(audio.get("duration", meta["format"]["duration"])),
+                audio_seconds=float(audio.get("duration", meta["format"]["duration"])) if audio else 0.,
                 video_seconds=float(video.get("duration", meta["format"]["duration"])))
 
 
@@ -53,7 +53,7 @@ def extract(path, wav):
     return [(float(a), float(b)) for a, b in zip(starts, ends)]
 
 
-def recognize(wav, path):
+def recognize(wav, path, dialogue=None):
     try:
         from faster_whisper import WhisperModel
     except ImportError as ex:
@@ -68,7 +68,12 @@ def recognize(wav, path):
         require((audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
                 == (1, 2, 16000), "Expected mono PCM16 at 16 kHz")
         samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
-    parts, _ = model.transcribe(samples.astype(np.float32)/32768.0, language="fa",
+    samples = samples.astype(np.float32)/32768.0
+    if dialogue is not None:
+        from editorial import align_dialogue
+        words, phrases = align_dialogue(model, samples, dialogue)
+        return words, [], phrases
+    parts, _ = model.transcribe(samples, language="fa",
                                 word_timestamps=True, vad_filter=True)
     words, flags = [], []
     for segment in parts:
@@ -82,28 +87,56 @@ def recognize(wav, path):
                 continue
             words.append(dict(text=text, start=float(w.start), end=float(w.end),
                               probability=float(w.probability)))
-    return words, flags
+    return words, flags, None
+
+
+def reference_profile(source, duration):
+    """Estimate pacing and a legible accent from the supplied video alone."""
+    import colorsys
+    from collections import Counter
+    log = run(["ffmpeg","-v","info","-nostdin","-i",str(source),"-an","-vf",
+               r"select=gt(scene\,.32),showinfo","-f","null","-"]).stderr
+    cuts = []
+    for value in re.findall(rb"pts_time:\s*([\d.]+)", log):
+        t = round(float(value), 3)
+        if .25 < t < duration-.25 and (not cuts or t-cuts[-1] >= .45):
+            cuts.append(t)
+    raw = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
+               "-vf",f"fps=12/{duration},scale=64:64:flags=area","-frames:v","12",
+               "-pix_fmt","rgb24","-f","rawvideo","-"]).stdout
+    votes = Counter()
+    for r,g,b in zip(raw[0::3],raw[1::3],raw[2::3]):
+        h,s,v = colorsys.rgb_to_hsv(r/255, g/255, b/255)
+        if s > .28 and v > .5 and not (.01 < h < .10 and r > g > b):
+            votes[round(h*24)%24] += 1
+    accent = None
+    if votes and votes.most_common(1)[0][1] > len(raw)/600:
+        hue = votes.most_common(1)[0][0]/24
+        rgb = colorsys.hsv_to_rgb(hue, .45, .98)
+        accent = "#" + "".join(f"{round(c*255):02x}" for c in rgb)
+    mean = duration/(len(cuts)+1)
+    return dict(cut_candidates=cuts, mean_shot=round(mean, 3), accent=accent,
+                cue_spacing=round(min(6., max(2.6, mean*.7)), 2),
+                motion="lift" if mean < 3 else "underline" if mean < 8 else "color",
+                sample_count=len(raw)//(64*64*3))
 
 
 def inspect_video(source, directory):
     """Sample the entire reference and measure candidate scene changes, not their intent."""
     source = source.resolve(strict=True)
     require(not directory.exists(), "Use a fresh inspection directory")
-    info = probe(source)
+    info = probe(source, require_audio=False)
     directory.mkdir(parents=True)
     duration = info["duration"]
     sample = duration / 12
-    log = run(["ffmpeg","-v","info","-nostdin","-i",str(source),"-an",
-               "-vf",r"select=gt(scene\,.32),showinfo","-f","null","-"]).stderr
-    cuts = [round(float(s), 3) for s in re.findall(rb"pts_time:\s*([\d.]+)", log)]
+    info.update(reference_profile(source, duration))
     # One centred sample per twelfth. All timestamps refer to the uncut source.
     run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-an","-vf",
          f"fps=12/{duration},scale=256:320:force_original_aspect_ratio=decrease,"
          "pad=256:320:(ow-iw)/2:(oh-ih)/2,tile=4x3:padding=4:margin=4",
          "-frames:v","1",str(directory/"shots.jpg")])
     require((directory/"shots.jpg").is_file(), "No contact sheet produced")
-    info.update(cut_candidates=cuts, mean_shot=round(duration/(len(cuts)+1),3),
-                sample_times=[round((i+.5)*sample,3) for i in range(12)])
+    info.update(sample_times=[round((i+.5)*sample,3) for i in range(12)])
     (directory/"measurements.json").write_text(json.dumps(info, indent=2), encoding="utf8")
     print(directory/"shots.jpg")
 
@@ -117,13 +150,22 @@ def effects(plan, file):
         if not kind:
             continue
         start = round(event["start"] * SR)
-        size = int(SR * {"click": .044, "pop": .106, "swish": .18}[kind])
+        size = int(SR * {"click": .044, "pop": .106, "swish": .18,
+                         "tap": .072, "tick": .026, "paper": .21}[kind])
         last = 0
         for i in range(min(size, len(buf) - start)):
             t, u = i / SR, i / size
             if kind == "swish":
                 last = .8 * last + .2 * rng.uniform(-1, 1)
                 sample = last * math.sin(math.pi*u) ** 2
+            elif kind == "paper":
+                noise = rng.uniform(-1, 1)
+                sample = (noise-last)*.38*math.sin(math.pi*u)**2*(.6+.4*math.cos(44*u))
+                last = noise
+            elif kind == "tap":
+                sample = (.7*math.sin(1600*t)+.3*math.sin(3210*t))*math.exp(-6*u)
+            elif kind == "tick":
+                sample = (.8*math.sin(11200*t)+.2*rng.uniform(-1,1))*math.exp(-7*u)
             elif kind == "pop":
                 sample = math.sin(math.tau * (760*t-2100*t*t)) * math.exp(-5*u)
             else:
@@ -136,9 +178,18 @@ def effects(plan, file):
         target.writeframes(buf.tobytes())
 
 
-def render(source, folder, plan, work, width, out):
+def render(source, folder, plan, work, width, out, portrait_model=None):
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
+    from vision import matte_frames
+    keeps = plan["keeps"]
+    select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
+    timing = (f"fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
+              f"select='{select}',setpts=N/({FPS}*TB),setsar=1")
+    focus = plan.get("focus_x", .5)
+    crop = (f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height}:(iw-ow)*{focus}:(ih-oh)/2")
+    matte_frames(source, plan, work, portrait_model, timing + "," + crop)
     preview = work / "overlay.mov"
     payload = work / "render.json"
     payload.write_text(json.dumps({**plan, "width": width, "height": height}), encoding="utf-8")
@@ -148,11 +199,8 @@ def render(source, folder, plan, work, width, out):
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", str(source),
            "-i", str(preview), "-i", str(audio)]
     # Normalize variable-rate footage once, then use the same frame ranges for both streams.
-    keeps = plan["keeps"]
     per = SR // FPS
-    select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
-    graph = [f"[0:V:0]fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
-             f"select='{select}',setpts=N/({FPS}*TB),setsar=1[v]"]
+    graph = [f"[0:V:0]{timing}[v]"]
     for i, span in enumerate(keeps):
         a, b = span["first"]*per, span["stop"]*per
         length = (b-a)/SR
@@ -170,9 +218,7 @@ def render(source, folder, plan, work, width, out):
                       f"[person]scale={width}:{height}:force_original_aspect_ratio=decrease[fg]",
                       "[bg][fg]overlay=(W-w)/2:(H-h)/2[framed]"])
     else:
-        focus = plan.get("focus_x", .5)
-        graph.append(f"[v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-                     f"crop={width}:{height}:(iw-ow)*{focus}:(ih-oh)/2[framed]")
+        graph.append(f"[v]{crop}[framed]")
     base = "framed"
     inserts = 0
     for i, e in enumerate(plan["events"]):
@@ -194,7 +240,7 @@ def render(source, folder, plan, work, width, out):
                 cmd.extend(["-loop", "1", "-framerate", str(FPS)])
             cmd.extend(["-t", str(end-start), "-i", str(media)])
             w, h = 2*round(width*.4), 2*round(height*.13)
-            y = 947/1920 if plan["position"] == "top" else 225/1920
+            y = (820 if plan["layout"] == "lower" else 947 if plan["position"] == "top" else 225)/1920
             graph.extend([f"[{3+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
                           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[card{i}]",
                           f"[{base}][card{i}]overlay=(W-w)/2:H*{y}:enable='{active}':eof_action=pass[v{i}]"])

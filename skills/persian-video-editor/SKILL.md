@@ -1,8 +1,8 @@
 ---
 name: persian-video-editor
-description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, digital reframing, educational graphics, local inserts and timed sound effects. Use for تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
+description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, face-guided reframing, subject masks, reference styling, educational graphics, local inserts and timed sound effects. Use for تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Persian Video Editor
@@ -16,27 +16,27 @@ Take a local recording to a playable edit. Work in the user's language. Keep rea
 - **Reference** — inspect the supplied reference separately. Measure cut density, study framing, caption rhythm and the reason for each visual. Borrow the principles. Describe any observations you could not verify. Combine with either of the above.
 - For an analysis or planning request, stop at the requested artifact. If the source is missing, request the local path or upload. Do not send recordings to external services.
 
-This first package targets a single speaker and vertical delivery. For a different output geometry clarify the requested framing before cropping. Do not claim a new camera angle, a background mask or an NLE export. Digital zoom, a local insert or a split with negative space can serve the shot.
+This package targets a single speaker and vertical delivery. For a different output geometry clarify the requested framing before cropping. Use a measured static crop, digital punch-in or a local insert. Claim subject separation only for a verified masked render. No synthetic camera angles or NLE project exports.
 
 ## Inspect and transcribe
 
-Use the paths relative to this skill folder. Keep the edit project outside the installed skill. Read [setup](references/setup.md) for missing tools or first use. Check `python -B scripts/pve.py doctor`. Prefer existing word timings verified against the source. Otherwise use a local multilingual faster-whisper model. A script with no times helps correct spelling, but cannot supply timing on its own.
+Use the paths relative to this skill folder. Keep the edit project outside the installed skill. Read [setup](references/setup.md) for missing tools or first use. Check `python -B scripts/pve.py doctor`. Prefer existing word timings verified against the source. Otherwise use a local multilingual faster-whisper model. For a checked script, mark short windows against real speech and use `--model "model-dir" --dialogue "windows.json"` for local forced alignment. Never distribute words evenly by character count. See [dialogue format](references/editing.md#reviewed-speech).
 
 ```sh
 python -B scripts/pve.py inspect "input.mp4" "samples"
 python -B scripts/pve.py plan "input.mp4" "my-edit" --model "model-dir" --style educational
 ```
 
-Open the sheet and read the measured times. Inspect motion and listen around proposed cuts when available. Run inspect on a reference in a different directory. To reuse word timing replace `--model "model-dir"` with `--words "words.json"`. Plan creates a new project once. Read the entire `edit.json`. Check names, amounts, negation, qualifications, small pauses and verbal corrections against the audio. If the source changes, start a new project.
+Open the sheet and read the measured times. If local models are present, use `--face-model "face.onnx"` to select a stable crop. Review the measured bounds and fallback reason. For a supplied style reference add `--reference "reference.mp4"`. Compare its measured palette, pace and spacing with what you see. Override them to keep important content readable. Inspect motion and listen around proposed cuts when available. Run inspect on a reference in a different directory. To reuse word timing replace `--model "model-dir"` with `--words "words.json"`. Plan creates a new project once. Read the entire `edit.json`. Check names, amounts, negation, qualifications, small pauses and verbal corrections against the audio. If the source changes, start a new project.
 
 ## Direct the edit
 
-Read [timeline fields and examples](references/editing.md) before changing the project. This is the editorial step. The local program proposes quiet gaps, repeat flags and simple numeric cues. You interpret the speech and author the rest. Do not equate automatic suggestions with a finished edit.
+Read [timeline fields and examples](references/editing.md) before changing the project. This is the editorial step. Read `beats` as a first pass over the sentences and `ideas` alongside their source excerpts. The rules miss paraphrases. Determine which claim the speaker endorses, which they dispute, and what the viewer should learn. Retain the speaker's own caveats. Use `--auto-cues` only with checked words or aligned lines. Inspect even automatically promoted ideas.
 
 1. Review every item in `review` against the source audio. Promote a proposed number graphic to `events` only after verifying the number and unit. If unsure, omit the graphic and flag the caption for review. Resolve mistakes and abandoned takes from context. Avoid cutting inside words or breaths. Preserve deliberate pauses and emphasis such as «خیلی خیلی مهمه». If a later number corrects an earlier one, never present both as a comparison. Keep the original phrasing and word IDs, correct display spelling in `corrections`.
-2. Break the talk into ideas. For each, choose what will improve understanding: a short keyword, matched quantities, a comparison, a procedural step, a real screenshot with a focus ring, a moving insert, a restrained punch-in, or an uninterrupted speaker shot. Use only supported events. Tie events to specific word IDs. Explain a derived quantity as an annotation, not spoken text. No invented footage, claims or statistics.
-3. Pick one visual style. Default to educational for demonstrations. Minimal keeps the face and voice prominent. Energetic uses shorter chunks, stronger contrast and more deliberate transitions. Adapt event density to meaning. Coordinate focus and caption position after inspecting the shot. Preserve visible hands, mouth and teaching material.
-4. Use short contact sounds on meaningful arrivals. Keep speech clear. Avoid repeated swishes. The package makes three local effects and does not add music. For real footage supplied by the user, place an authorized local copy inside the project, keep the original untouched and log its provenance.
+2. Break the talk into ideas. For each, choose what will improve understanding: a short keyword, a labeled illustration, matched quantities, a comparison, a procedural step, a real screenshot with a focus ring, a moving insert, a restrained punch-in, or an uninterrupted speaker shot. Use only supported events. Tie events to specific word IDs. Explain a derived quantity as an annotation, not spoken text. No invented footage, claims or statistics.
+3. Pick one visual style. Default to educational for demonstrations. Minimal keeps the face and voice prominent. Energetic uses shorter chunks, stronger contrast and more deliberate transitions. Adapt event density to meaning. Coordinate focus and caption position after inspecting the shot. Preserve visible hands, mouth and teaching material. Use `layout: lower` for pre-existing subtitles near 76% of the image height and `motion: lift` or `underline` for timed emphasis. For a short title behind one speaker, add a `backdrop` event and supply `--portrait-model "portrait.onnx"` on every render. Check the contours and ensure the title is legible.
+4. Use short contact sounds on meaningful arrivals. Keep speech clear. Avoid repeated swishes. The package makes six local effects and does not add music. For real footage supplied by the user, place an authorized local copy inside the project, keep the original untouched and log its provenance.
 5. Check every graphic for correct Persian, whole connected words, half-spaces, units and direction of Latin identifiers. Inspect the result, including dots, crop, caption contrast and any face overlap. Move or remove competing material.
 
 ## Render, revise and deliver

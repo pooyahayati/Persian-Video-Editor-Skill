@@ -1,4 +1,5 @@
 """Editorial decisions, keeps and display timing. All source times are seconds."""
+from itertools import chain
 import math
 import re
 import unicodedata
@@ -94,12 +95,18 @@ def suggest(words, silences, style):
     return cuts, flags, events
 
 
+def quantitative(text):
+    return any(c.isdigit() for c in text) or norm(text) in {
+        "درصد", "میلیون", "میلیارد", "هزار", "صد", "ده", "بیست", "سی",
+        "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"}
+
+
 def speech_review(raw, words, events):
     """Keep automatic number graphics out of the mix until the audio is checked."""
     proposed = {e["anchor"]: e for e in events if e["kind"] == "stat"}
     flags = []
     for item, word in zip(raw, words, strict=True):
-        numeric = any(c.isdigit() for c in word["text"])
+        numeric = quantitative(word["text"])
         if not numeric and item["probability"] >= .65:
             continue
         flag = dict(reason="verify number" if numeric else "check recognition",
@@ -176,7 +183,7 @@ def captions(words, replacements, style):
         count, label = merges.get(i, (1, w["text"]))
         part = words[i:i+count]
         item = dict(text=label, start=w["start"], end=part[-1]["end"],
-                    ids=[p["id"] for p in part])
+                    ids=[p["id"] for p in part], segment=w["group"])
         if line and (words[i-1]["group"] != w["group"] or line[-1]["text"].endswith(ENDING)
                      or item["start"] - line[-1]["end"] > .42
                      or len(line) >= (3 if style == "energetic" else 5)
@@ -189,13 +196,39 @@ def captions(words, replacements, style):
     return [dict(start=g[0]["start"], end=g[-1]["end"], words=g) for g in rows]
 
 
+def rephrase(groups, phrases, source):
+    """Rebuild authored lines in edit time without crossing gaps or turning a lost ID into another."""
+    require(isinstance(phrases, list) and all(isinstance(g, list) and g for g in phrases),
+            "Use nonempty phrase lists of word IDs")
+    require(list(chain.from_iterable(phrases)) == [w["id"] for w in source],
+            "Phrases must cover source IDs once in reading order")
+    index = {wid: i for i, ids in enumerate(phrases) for wid in ids}
+    rows = []
+    for group in groups:
+        for item in group["words"]:
+            first, last = item["ids"][0], item["ids"][-1]
+            require(index[first] == index[last], "Display correction crosses an authored break")
+            if not rows or rows[-1][0] != index[first] or rows[-1][1] != item["segment"]:
+                rows.append((index[first], item["segment"], []))
+            rows[-1][2].append(item)
+    return [dict(start=r[0]["start"], end=r[-1]["end"], words=r) for _, _, r in rows]
+
+
 def validate_event(e):
     kind = e["kind"]
-    require(kind in ("keyword", "stat", "chart", "compare", "step", "inset", "focus", "zoom"),
+    require(kind in ("keyword", "stat", "chart", "compare", "step", "inset", "focus", "zoom",
+                    "illustration", "backdrop"),
             "Unknown visual event")
-    require(e.get("sound") in (None, "click", "pop", "swish"), "Unknown effect")
+    require(e.get("sound") in (None, "click", "pop", "swish", "tick", "tap", "paper"), "Unknown effect")
     require(isinstance(e.get("title", ""), str), "Invalid title")
-    if kind == "chart":
+    if kind == "illustration":
+        require(e.get("title") and e.get("icon") in
+                ("clock", "search", "bolt", "steps", "note", "mail", "tools", "compare"),
+                "Choose a supported illustration and title")
+        require(isinstance(e.get("detail", ""), str), "Invalid illustration detail")
+    elif kind == "backdrop":
+        require(e.get("title") and len(e["title"]) <= 15, "Use a short background title")
+    elif kind == "chart":
         items = e["items"]
         require(2 <= len(items) <= 4 and e.get("unit"), "Chart needs 2–4 values and a unit")
         for item in items:
@@ -240,9 +273,32 @@ def compile_plan(project):
         lane = [e for e in events if (e["kind"] == "zoom") == zoom]
         for a, b in zip(lane, lane[1:]):
             require(b["start"] >= a["end"] - 1e-6, f"Overlapping events at {b['anchor']}")
+    layout = project.get("layout", "classic")
+    require(layout in ("classic", "lower"), "Unknown layout")
+    position = project.get("caption_position", "bottom")
+    require(layout != "lower" or position == "bottom", "Lower layout uses bottom captions")
+    motion = project.get("motion", "color")
+    require(motion in ("color", "lift", "underline"), "Unknown caption motion")
+    accent = project.get("accent")
+    require(accent is None or (isinstance(accent, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", accent)),
+            "Use a six-digit hex accent")
+    for e in events:
+        if e["kind"] == "backdrop":
+            require(position == "bottom" and project.get("fit", "crop") == "crop",
+                    "Backdrop needs crop framing and bottom captions")
+            require(not any(z["kind"] == "zoom" and z["start"] < e["end"] and
+                            z["end"] > e["start"] for z in events), "Backdrop crosses a zoom")
+    groups = captions(words, project.get("corrections", []), style)
+    if project.get("phrases") is not None:
+        groups = rephrase(groups, project["phrases"], project["words"])
+    if layout == "lower" or project.get("phrases"):
+        for i, g in enumerate(groups):
+            stop = groups[i+1]["start"] if i+1 < len(groups) else frames/FPS
+            if i+1 == len(groups) or g["words"][-1]["segment"] == groups[i+1]["words"][0]["segment"]:
+                g["end"] = min(stop, round(g["end"]+.23, 6))
     return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
                 position=project.get("caption_position", "bottom"), warnings=warnings,
-                captions=captions(words, project.get("corrections", []), style))
+                captions=groups, layout=layout, motion=motion, accent=accent)
 
 
 def srt(groups):
@@ -254,6 +310,10 @@ def srt(groups):
     lines = []
     for i, group in enumerate(groups, 1):
         line = " ".join(x["text"] for x in group["words"])
-        line = re.sub(r"[a-zA-Z][a-zA-Z0-9._+#:/-]*", lambda m: "\u2066"+m[0]+"\u2069", line)
-        lines += [str(i), stamp(group["start"])+" --> "+stamp(group["end"]), "\u200f"+line, ""]
+        if line.isascii() and " " in line and re.search("[A-Za-z]", line):
+            line = "\u200e"+line
+        else:
+            line = "\u200f"+re.sub(r"[a-zA-Z][a-zA-Z0-9._+#:/-]*",
+                                    lambda m: "\u2066"+m[0]+"\u2069", line)
+        lines += [str(i), stamp(group["start"])+" --> "+stamp(group["end"]), line, ""]
     return "\n".join(lines)

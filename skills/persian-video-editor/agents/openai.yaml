@@ -1,4 +1,4 @@
 interface:
   display_name: "Persian Video Editor"
-  short_description: "Edit Persian speech, captions, graphics and sound"
-  default_prompt: "Use $persian-video-editor to edit my recorded Persian video with timed captions, helpful graphics and subtle sound effects."
+  short_description: "Edit Persian speech with synced type and portrait layers"
+  default_prompt: "Use $persian-video-editor to edit my recorded Persian video with word-synced captions, speaker-aware framing, teaching graphics and subtle sound effects."
