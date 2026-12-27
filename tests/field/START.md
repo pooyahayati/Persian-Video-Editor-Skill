@@ -1,6 +1,6 @@
 # اجرای آزمون میدانی تدوینگر ویدیوهای فارسی
 
-نسخهٔ `0.9.0-beta.1` • راهنمای هماهنگ‌کننده، بازبین و کاربر تازه‌کار
+نسخهٔ `1.0.0-rc.1` • راهنمای هماهنگ‌کننده، بازبین و کاربر تازه‌کار
 
 بسته را در یک پوشهٔ محلی تازه باز کنید. در پوشهٔ `Persian-Video-Trial` کنار این راهنما، ابزار آزمون، پوشهٔ مهارت و نوبت خالی `trial` قرار دارد. هیچ فایل ضبط‌شده، مدل، پاسخ انسانی یا نتیجهٔ آماده‌ای در بسته وجود ندارد. برای تمرین نصب فقط بخش اول لازم است. برای نوبت بعدی پوشهٔ جدید بسازید.
 
@@ -60,7 +60,7 @@ python -B -X utf8 field.py practice demo1
 ```powershell
 python -m venv .venv
 $py = '.\.venv\Scripts\python.exe'
-$model = 'D:\models\small'
+$model = '..\models\small'
 & $py -m pip install -r persian-video-editor/requirements-asr.txt
 & $py -B -X utf8 persian-video-editor/scripts/pve.py doctor --model $model
 & $py -B -X utf8 field.py plan trial E01 --model $model

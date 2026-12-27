@@ -5,8 +5,8 @@ Use a single presenter with clear edges. These features require the [verified lo
 ## Whole shot or timed effect
 
 ```sh
-python -B scripts/pve.py render "lesson" --portrait-model "D:/models/portrait.onnx" --subject-effect blur
-python -B scripts/pve.py render "lesson" --portrait-model "D:/models/portrait.onnx" --cutout
+python -B scripts/pve.py render "lesson" --portrait-model "../models/portrait.onnx" --subject-effect blur
+python -B scripts/pve.py render "lesson" --portrait-model "../models/portrait.onnx" --cutout
 ```
 
 For a sustained treatment, choose one `--subject-effect`. To place effects on specific words, omit that global flag and add events to `edit.json`. These examples require suitable existing word IDs. Inspect each event on the subject and in the context of the lesson.

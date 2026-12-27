@@ -1,8 +1,9 @@
 ---
 name: persian-video-editor
 description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, foreground separation, transparent cutouts and background effects, a seven-style library and reference analysis, semantic direction, educational graphics, local inserts and timed sound effects. Use for کارگردانی معنایی، تحلیل ویدیوی مرجع، جداسازی سوژه، تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
+license: MIT
 metadata:
-  version: "0.9.0-beta.1"
+  version: "1.0.0-rc.1"
 ---
 
 # Persian Video Editor
@@ -20,9 +21,9 @@ First distinguish a request to prepare the skill from a request to process a rec
 
 This package targets a single speaker and vertical delivery. For a different output geometry clarify the requested framing before cropping. Choose a stable crop, one-speaker horizontal follow, a digital punch-in or a local insert. Claim subject separation only for a verified masked render. No synthetic camera angles or NLE project exports.
 
-## Beta limits
+## Release candidate limits
 
-This beta is ready for supervised trials. Field accuracy, novice installation and real-phone readability are pending. Start with checked timings and stable framing when available. ASR, forced alignment, pause refinement, automatic selections and quiet cuts, reference matching, face tracking and subject effects are experimental. Enable only options needed for the requested edit. Check `experimental` and warnings in the render's `checks.json`. Report unverified output as such. Keep private recordings and filled forms outside the skill, repository and distributable archives.
+This release candidate is for supervised evaluation. Read the [release notes and recovery guide](references/release.md) before upgrading. Keep the last working skill and a separate copy of the old edit project. Field accuracy, novice installation and real-phone readability are pending. Start with checked timings and stable framing when available. ASR, forced alignment, pause refinement, automatic selections and quiet cuts, reference matching, face tracking and subject effects are experimental. Enable only options needed for the requested edit. Check `experimental` and warnings in the render's `checks.json`. Report unverified output as such. Keep private recordings and filled forms outside the skill, repository and distributable archives.
 
 New plans leave proposed quiet cuts disabled. Listen first, then enable only reviewed cuts. Older projects retain their saved choices. On a working copy, check old active cuts before export. After reviewing the full corrected wording against the voice, `render --reviewed-auto` can explicitly redraft cues in the export snapshot. Keep the saved project intact. Check the actual render and each visual claim.
 

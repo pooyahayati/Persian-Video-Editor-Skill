@@ -28,9 +28,15 @@ jobs:
       - name: Check both builds have identical bytes
         shell: pwsh
         run: |
-          foreach ($item in Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/skill-run" -Filter '*.zip') {
+          foreach ($item in Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/skill-run" -File) {
             $second = Join-Path "$env:RUNNER_TEMP/source-run" $item.Name
             if ((Get-FileHash -LiteralPath $item.FullName).Hash -ne (Get-FileHash -LiteralPath $second).Hash) {
               throw "Non-repeatable archive $($item.Name)"
             }
           }
+      - name: Verify the exact candidate and rehearse upgrade and rollback
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'persian-video-editor-0.1.0.zip'
+          Invoke-WebRequest -Uri 'https://github.com/pooyahayati/Persian-Video-Editor-Skill/releases/download/v0.1.0/persian-video-editor-0.1.0.zip' -OutFile $old
+          python -B -X utf8 tests/rehearse_upgrade.py --out "$env:RUNNER_TEMP/skill-run" --baseline $old

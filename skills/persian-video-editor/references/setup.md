@@ -2,13 +2,17 @@
 
 پیش‌نیازهای مشترک، پایتون نسخهٔ ۳٫۱۱ یا بالاتر، محیط `Node.js` از ۲۲٫۱۲ به همراه `npm`، مرورگر کروم یا اج و ابزارهای `FFmpeg` و `FFprobe` نسخهٔ ۸ یا بالاتر هستند. آزمون بسته روی پایتون ۳٫۱۲ و محیط `Node.js` نسخهٔ ۲۴ اجرا می‌شود. نصب وابستگی‌ها به اینترنت نیاز دارد. مسیر هر پروژهٔ تدوین را بیرون از پوشهٔ مهارت انتخاب کنید.
 
+[راهنمای ارتقا، بازگشت و تغییرات ناسازگار](release.md)
+
+در نمونه‌ها، پوشه‌های مدل، رسانه و خروجی هم‌سطح پوشهٔ مهارت هستند. مسیرها را متناسب با رایانهٔ خود انتخاب کنید. پیش از باز کردن بسته، شناسهٔ صحت آن را با [راهنمای بررسی نسخه](release.md) تطبیق دهید.
+
 ## نصب از بستهٔ مهارت
 
 بستهٔ کوچک مهارت را در پوشه‌ای تازه باز کنید. اگر از قبل نسخه‌ای نصب شده، ابتدا نسخهٔ تازه را در پوشهٔ آزمایشی بررسی و نسخهٔ قبلی را حفظ کنید. در نمونهٔ زیر از پوشهٔ دریافت فایل شروع می‌کنید. فرمان‌ها نصب فعال را تغییر نمی‌دهند.
 
 ```powershell
 $trial = Join-Path $env:TEMP ("pve-" + [guid]::NewGuid())
-Expand-Archive -LiteralPath '.\persian-video-editor-0.9.0-beta.1.zip' -DestinationPath $trial
+Expand-Archive -LiteralPath '.\persian-video-editor-1.0.0-rc.1.zip' -DestinationPath $trial
 Set-Location -LiteralPath (Join-Path $trial 'persian-video-editor')
 npm.cmd ci --ignore-scripts
 python -B -X utf8 scripts/pve.py doctor
@@ -29,15 +33,15 @@ python -B -X utf8 scripts/pve.py doctor
 در هر دو روش، بررسی محیط باید مرورگر را باز کند، قلم وزیرمتن را بارگذاری کند و روی یک ورودی ساختگی، زیرنویس و صدا را رمزگذاری و دوباره بخواند. مسیر صریح اشتباه باعث توقف می‌شود. برای رفع خطای مرورگر مسیر واقعی دستگاه را جایگزین کنید.
 
 ```powershell
-$env:PVE_CHROME = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$env:PVE_CHROME = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
 python -B -X utf8 scripts/pve.py doctor
 ```
 
 برای تدوین با متن زمان‌دار، مدل لازم نیست. فقط مسیر مدل‌های موجود و موردنیاز را بدهید. آزمون گفتار از سکوت ساختگی و آزمون تصویر از آرایهٔ عددی استفاده می‌کند. این بررسی کیفیت تشخیص گفتار و مرز سوژه را نمی‌سنجد.
 
 ```powershell
-python -B -X utf8 scripts/pve.py doctor --model "D:/models/small"
-python -B -X utf8 scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+python -B -X utf8 scripts/pve.py doctor --model "../models/small"
+python -B -X utf8 scripts/pve.py doctor --face-model "../models/face.onnx" --portrait-model "../models/portrait.onnx"
 ```
 
 ## Local setup
@@ -74,11 +78,11 @@ Use an isolated Python environment outside the skill, such as a Python 3.12 virt
 
 ```sh
 python -m pip install -r requirements-asr.txt
-python -c "from faster_whisper.utils import download_model; print(download_model('small', output_dir='D:/models/small'))"
-python -B scripts/pve.py plan "D:/media/recording.mp4" "D:/media/project" --model "D:/models/small"
+python -c "from faster_whisper.utils import download_model; print(download_model('small', output_dir='../models/small'))"
+python -B scripts/pve.py plan "../media/recording.mp4" "../media/project" --model "../models/small"
 ```
 
-Substitute absolute paths outside the skill for these examples. Use the same model directory in both commands. Review names, digits, verbs and sentence endings. Smaller models can make serious errors in Persian. If recognition is unreliable, use a larger local multilingual model as appropriate or supply corrected word timestamps. No silent provider fallback. The host agent's own data handling and usage are separate.
+Use your own external model and project locations for these examples. Use the same model directory in both commands. Review names, digits, verbs and sentence endings. Smaller models can make serious errors in Persian. If recognition is unreliable, use a larger local multilingual model as appropriate or supply corrected word timestamps. No silent provider fallback. The host agent's own data handling and usage are separate.
 
 ## Optional local vision
 
@@ -94,14 +98,14 @@ Obtain only the components you need after checking [upstream terms](../THIRD_PAR
 - [MODNet](https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx) as `portrait.onnx`, SHA-256 `07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9`.
 
 ```sh
-python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --face-model "D:/models/face.onnx" --auto-cues
-python -B scripts/pve.py render "lesson" --portrait-model "D:/models/portrait.onnx" --preview 10 --width 540
+python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --face-model "../models/face.onnx" --auto-cues
+python -B scripts/pve.py render "lesson" --portrait-model "../models/portrait.onnx" --preview 10 --width 540
 ```
 
 Add the desired backdrop or subject treatment to the project before rendering. Omit the portrait model when no subject feature is used. See [events and alignment](editing.md) and [subject effects](subject.md). To validate one or both models, run the doctor with their paths. It verifies the file hashes and runs an in-memory test tensor. This checks execution without opening footage. It does not certify mask quality.
 
 ```sh
-python -B scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+python -B scripts/pve.py doctor --face-model "../models/face.onnx" --portrait-model "../models/portrait.onnx"
 ```
 
 ## Diagnosis
@@ -123,7 +127,7 @@ The repository includes an opt-in `tests/film.py` run from the repository root. 
 ```
 
 ```sh
-python -B tests/film.py --source "input.mp4" --reference "style.mp4" --dialogue "lines.json" --recipe "recipe.json" --model "D:/models/small" --models "D:/models" --dest "D:/tests/fresh-run"
+python -B tests/film.py --source "input.mp4" --reference "style.mp4" --dialogue "lines.json" --recipe "recipe.json" --model "../models/small" --models "../models" --dest "../tests-output/fresh-run"
 ```
 
 This checks local alignment, framing, visual suggestions, masks, subtitle counts, full decoding, timing and source integrity. Inspect the exported imagery and listen to the voice separately. Keep media, private paths, test outputs and weights out of the repository.
@@ -133,5 +137,5 @@ This checks local alignment, framing, visual suggestions, masks, subtitle counts
 Run `python -B tests/motion.py --help` from the repository root. Supply a local portrait clip, a JSON array of checked words with text, start and end, a model path and a fresh destination. Pick a continuous single-speaker excerpt that lasts 6–18 seconds after the speed change. The optional group counts must cover all included words. This test creates a moving wide fixture with a vector board and accelerated speech. It requires the FFmpeg ASS filter. It checks pan range, movement between samples, visible skin-colored pixels on the chosen fixture and actual diagram pixels before and after the cue. Adapt the fixture-specific color checks to the source if needed. No user media or model files are part of the test suite.
 
 ```sh
-python -B tests/motion.py --source "input.mp4" --words "words.json" --face-model "D:/models/face.onnx" --start 0 --end 10 --speed 1.25 --dest "D:/tests/motion"
+python -B tests/motion.py --source "input.mp4" --words "words.json" --face-model "../models/face.onnx" --start 0 --end 10 --speed 1.25 --dest "../tests-output/motion"
 ```

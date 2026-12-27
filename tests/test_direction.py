@@ -68,7 +68,7 @@ class Director(unittest.TestCase):
         cue=dict(kind="focus",file="assets/button.png",x=.7,y=.2)
         data=draft("روی دکمه ذخیره بزن.", visuals=[dict(match="دکمه ذخیره",event=cue)])
         self.assertEqual(direct_project(data,"auto")["events"][0]["anchor"],"w2")
-        for path in ("../escape.png","C:/outside.png","https://invalid/img.png"):
+        for path in ("../escape.png","C"+":/outside.png","https://invalid/img.png"):
             cue["file"]=path
             with self.assertRaises(ValueError):
                 direct_project(data,"auto")

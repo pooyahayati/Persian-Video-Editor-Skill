@@ -1,5 +1,7 @@
 # Sources and notices
 
+The project's original contributions are licensed under the [MIT License](LICENSE), copyright (c) 2026 Pooya Hayati. The bundled font and upstream materials retain their own attribution and terms.
+
 The script and timeline implementations here are independent adaptations. Keep the following notices with the skill. No upstream accounts, models, sample videos, bundled music or third-party brands are included.
 
 - [Alirezaaliniya/reel-motion-edit](https://github.com/Alirezaaliniya/reel-motion-edit/tree/fbe47a5241b211de262aeb05d56f66d281975604) — local word analysis, caption group ideas, edit and review workflow, and event synthesis.

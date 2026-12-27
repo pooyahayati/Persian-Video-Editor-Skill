@@ -1,15 +1,23 @@
 # Persian Video Editor
 
-تدوینگر ویدیوهای فارسی برای کدکس، نسخهٔ آزمایشی `0.9.0-beta.1`
+تدوینگر ویدیوهای فارسی برای کدکس، نامزد انتشار `1.0.0-rc.1`
 
 یک فیلم از صحبت گوینده و در صورت نیاز تصویر، ضبط صفحه یا متن زمان‌دار بدهید. دستیار معنی جمله‌ها و جای برش‌ها را بررسی می‌کند. ابزار محلی، فیلم عمودی، زیرنویس فارسی و پروژهٔ قابل بازبینی می‌سازد. کاربرد اصلی این نسخه ضبط تک‌نفره و کلیپ کوتاه آموزشی است.
+
+## نامزد محلی و بازگشت
+
+[تغییرات از نسخهٔ عمومی، راهنمای ارتقا و مراحل بازگشت](skills/persian-video-editor/references/release.md)
+
+این نسخه برای ارزیابی کنترل‌شده آماده می‌شود. آزمون میدانی و اجازهٔ انتشار عمومی همچنان بازند. کد اختصاصی تحت [مجوز پروژه](LICENSE) ارائه می‌شود. [اعلان‌های منابع و قلم](skills/persian-video-editor/THIRD_PARTY_NOTICES.md) را همراه مهارت نگه دارید.
+
+هر ساخت از ثبت ثابت، سه بستهٔ جداگانه برای نصب، آزمون و توسعه و دو پروندهٔ کنترل تولید می‌کند. در `release-manifest.json` شناسهٔ ثبت، نسخه‌ها، اعضای هر بسته، اندازه‌ها و هش‌ها قرار دارند. در `SHA256SUMS` هش هر بایگانی و خود فهرست ثبت می‌شود. نامزد را با محتوای تازه یا گزارش‌های خصوصی دوباره فشرده نکنید.
 
 ## آماده‌سازی آزمون میدانی
 
 [راهنمای فارسی اجرای آزمون، فرم‌ها و معیارهای پذیرش](tests/field/START.md)
 
-- بستهٔ آزمون `Persian-Video-Editor-0.9.0-beta.1-trial.zip` شامل مهارت، برنامهٔ ثبت و سنجش محلی، شش فرم مستقل و راهنمای شروع است. تمرین نصب با یک الگوی ساختگی انجام می‌شود. هیچ ضبط یا نتیجهٔ انسانی همراه بسته نیست. ارزیابی میدانی باز است.
-- برای اجرای ابزار از کد منبع، ابتدا وابستگی‌های مهارت را نصب کنید. در پوشهٔ `tests/field` یک نوبت با فرمان `python -B -X utf8 field.py init D:/private/trial` بسازید و در فرمان‌های راهنما به جای `trial` همین مسیر را بدهید. پوشهٔ مهارت در کد منبع `../../skills/persian-video-editor` است.
+- بستهٔ آزمون `Persian-Video-Editor-1.0.0-rc.1-trial.zip` شامل مهارت، برنامهٔ ثبت و سنجش محلی، شش فرم مستقل و راهنمای شروع است. تمرین نصب با یک الگوی ساختگی انجام می‌شود. هیچ ضبط یا نتیجهٔ انسانی همراه بسته نیست. ارزیابی میدانی باز است.
+- برای اجرای ابزار از کد منبع، ابتدا وابستگی‌های مهارت را نصب کنید. در پوشهٔ `tests/field` یک نوبت با فرمان `python -B -X utf8 field.py init ../../../private/trial` بسازید و در فرمان‌های راهنما به جای `trial` همین مسیر را بدهید. پوشهٔ مهارت در کد منبع `../../skills/persian-video-editor` است.
 - در طرح تازه، پیشنهاد برش مکث ذخیره می‌شود و به‌صورت پیش‌فرض خاموش است. پس از شنیدن هر برش، همان مورد را فعال کنید. در پروژه‌های قبلی وضعیت ذخیره‌شده را بازبینی کنید.
 - در انتخاب عناصر، نفی، شرط، واحد ناسازگار، اصلاح گفتار، تکرار و نام فنی با ۶۰ عبارت کنترل می‌شوند. پس از تطبیق متن با صدا، `render --reviewed-auto` امکان ارزیابی آزمایشی تصویر را می‌دهد. قابلیت‌های آزمایشی فعال در `checks.json` ثبت می‌شوند.
 
@@ -23,7 +31,7 @@
 - بررسی محیط، بارگذاری قلم و مرورگر و تولید و خواندن تصویر و صدا را می‌آزماید. برای استفاده با متن زمان‌دار، نصب مدل‌های گفتار یا تصویر لازم نیست.
 
 ```powershell
-python -B scripts/pve.py timing "D:/media/lesson" --marks "D:/media/marks.json" --strict --min-coverage 0.9 --tolerance-ms 100
+python -B scripts/pve.py timing "../media/lesson" --marks "../media/marks.json" --strict --min-coverage 0.9 --tolerance-ms 100
 ```
 
 ## نسخهٔ ۰٫۶٫۱، صحت صدا و تصمیم‌های تدوین
@@ -52,7 +60,7 @@ python -B scripts/pve.py render "lesson" --phone
 ```powershell
 python -B scripts/pve.py doctor
 python -B scripts/pve.py styles
-python -B scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+python -B scripts/pve.py doctor --face-model "../models/face.onnx" --portrait-model "../models/portrait.onnx"
 ```
 
 [راهنمای تنظیم افکت، شفافیت، هم‌زمانی و محدودیت‌ها](skills/persian-video-editor/references/subject.md)
@@ -123,15 +131,15 @@ python -B scripts/pve.py doctor
 برای رونویسی محلی، مراحل نصب مدل چندزبانه را در راهنمای راه‌اندازی ببینید. به‌جای مسیرهای نمونه، مسیر فایل خام، مدل محلی و یک پوشهٔ جدید خارج از مخزن را وارد کنید.
 
 ```powershell
-python -B scripts/pve.py plan "D:/media/input.mp4" "D:/media/lesson" --model "D:/models/small"
-python -B scripts/pve.py render "D:/media/lesson" --preview 10 --width 540
-python -B scripts/pve.py render "D:/media/lesson"
+python -B scripts/pve.py plan "../media/input.mp4" "../media/lesson" --model "../models/small"
+python -B scripts/pve.py render "../media/lesson" --preview 10 --width 540
+python -B scripts/pve.py render "../media/lesson"
 ```
 
 اگر متن زمان‌دار واژه‌به‌واژه دارید، برای اجرای مستقیم بدون مدل محلی از این مسیر استفاده کنید.
 
 ```powershell
-python -B scripts/pve.py edit "D:/media/input.mp4" "D:/media/second-edit" --words "D:/media/words.json" --style educational
+python -B scripts/pve.py edit "../media/input.mp4" "../media/second-edit" --words "../media/words.json" --style educational
 ```
 
 این مسیر سکوت تأییدشده با زمان واژه‌ها و بعضی عددها را تشخیص می‌دهد. تصمیم‌های معنایی، انتخاب نما و اصلاح تپق را دستیار در برنامهٔ تدوین انجام می‌دهد. هر بار رندر، پوشهٔ خروجی جدیدی می‌سازد. زیرنویس متحرک داخل تصویر و زیرنویس متنی جدا تحویل داده می‌شود. فایل بازبینی را کنار فیلم نگه دارید.
@@ -156,13 +164,13 @@ python -B scripts/pve.py edit "D:/media/input.mp4" "D:/media/second-edit" --word
 ```
 
 ```powershell
-python -B scripts/pve.py plan "D:/media/input.mp4" "D:/media/lesson-02" --model "D:/models/small" --dialogue "D:/media/dialogue.json" --face-model "D:/models/face.onnx" --reference "D:/media/reference.mp4" --layout lower --motion lift --auto-cues
+python -B scripts/pve.py plan "../media/input.mp4" "../media/lesson-02" --model "../models/small" --dialogue "../media/dialogue.json" --face-model "../models/face.onnx" --reference "../media/reference.mp4" --layout lower --motion lift --auto-cues
 ```
 
 خروجی برنامه را بخوانید، عبارت‌های مهم را با صدا بسنجید و در صورت مناسب بودن قاب، رویداد پشت سوژه را مطابق [نمونه‌های تدوین](skills/persian-video-editor/references/editing.md) اضافه کنید. برای عنوان پشت سوژه، افکت‌های مبتنی بر سوژه و لایهٔ شفاف، مدل جداسازی لازم است.
 
 ```powershell
-python -B scripts/pve.py render "D:/media/lesson-02" --portrait-model "D:/models/portrait.onnx" --width 720
+python -B scripts/pve.py render "../media/lesson-02" --portrait-model "../models/portrait.onnx" --width 720
 ```
 
 ## بازبینی حرکت و زمان گفتار
@@ -170,9 +178,9 @@ python -B scripts/pve.py render "D:/media/lesson-02" --portrait-model "D:/models
 برای ضبط عریض با یک گوینده، گزینهٔ دنبال‌کردن را همراه مدل محلی چهره فعال کنید. در نمونهٔ زیر، ابتدا برنامهٔ تدوین ساخته می‌شود. دستور دوم اختیاری است و به [زمان‌های دستی](skills/persian-video-editor/references/editing.md#timing-audit) نیاز دارد.
 
 ```powershell
-python -B scripts/pve.py plan "D:/media/wide.mp4" "D:/media/class" --words "D:/media/words.json" --face-model "D:/models/face.onnx" --follow --layout lower
-python -B scripts/pve.py timing "D:/media/class" --marks "D:/media/marks.json" --tolerance-ms 100
-python -B scripts/pve.py render "D:/media/class" --phone --width 720
+python -B scripts/pve.py plan "../media/wide.mp4" "../media/class" --words "../media/words.json" --face-model "../models/face.onnx" --follow --layout lower
+python -B scripts/pve.py timing "../media/class" --marks "../media/marks.json" --tolerance-ms 100
+python -B scripts/pve.py render "../media/class" --phone --width 720
 ```
 
 برای افزودن نمای تخته، محدودهٔ آن را نسبت به کل تصویر اصلی در پروندهٔ تدوین تعیین کنید. [نمونهٔ درج نمای تخته](skills/persian-video-editor/references/editing.md#board-and-labeled-inserts)
@@ -224,6 +232,22 @@ $check = Join-Path $env:TEMP ("pve-check-" + [guid]::NewGuid())
 python -B -X utf8 tests/package_check.py --out "$check/one" --route skill
 python -B -X utf8 tests/package_check.py --out "$check/two" --route source
 ```
+
+### بازآزمایی بسته و بازگشت
+
+هر دو ساخت را در یک محیط ابزار یکسان انجام دهید. تمام پنج فایل باید مطابق باشند. برای تمرین ارتقا از پیوست اصلی [انتشار ۰٫۱٫۰](https://github.com/pooyahayati/Persian-Video-Editor-Skill/releases/tag/v0.1.0) استفاده کنید. آزمون زیر فقط در پوشهٔ موقت خود عمل می‌کند، هش پیوست قدیمی را پیش از بازکردن می‌سنجد و پوشهٔ نصب واقعی را نمی‌پذیرد.
+
+```powershell
+$old = Join-Path $check 'persian-video-editor-0.1.0.zip'
+gh release download v0.1.0 --repo pooyahayati/Persian-Video-Editor-Skill --pattern persian-video-editor-0.1.0.zip --dir $check
+python -B -X utf8 tests/package_check.py --out "$check/one" --verify-only
+python -B -X utf8 tests/rehearse_upgrade.py --out "$check/one" --baseline $old
+python -B -X utf8 tests/package_check.py --out "$check/one" --stage-scan "$check/scan"
+```
+
+برای اسکن نهایی از پوشهٔ تازهٔ استخراج‌شدهٔ `scan` استفاده کنید. کنترل آسیب‌پذیری و اسرار با ابزار بومی `Trivy` و پایگاه به‌روز لازم است. نسخه‌های حل‌شدهٔ محیط اختیاری را از نصب مستقل در یک پروندهٔ `requirements.txt` به محدودهٔ اسکن بیفزایید. فرمان `npm.cmd audit --ignore-scripts` را در یک کپی از مهارت اجرا کنید. نتیجه، نسخهٔ ابزار، محدودهٔ اسکن، موارد بررسی‌شده و هش‌ها را بیرون از بسته نگه دارید. دستور آماده‌سازی پوشه به‌تنهایی اسکن انجام نمی‌دهد.
+
+در صورت تغییر ثبت، محتوای بسته یا وابستگی‌ها، شواهد قبلی را به نسخهٔ تازه نسبت ندهید. پس از تأیید میدانی، رفع همهٔ موانع و اجازهٔ انتشار، فایل دریافت‌شده از صفحهٔ عمومی را هم با همین روش تطبیق دهید و در محیط تازه آزمایش کنید.
 
 [گردش‌کار بررسی ویندوز در مخزن](.github/workflows/tests.yml)
 
