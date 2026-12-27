@@ -16,6 +16,7 @@ from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "persian-video-editor"
 SKILL = "skills/"+NAME+"/"
+SOURCE_DIR = "Persian-Video-Editor-source"
 
 
 def check(ok, message):
@@ -106,7 +107,7 @@ def build(out):
         "skill": (f"{NAME}-{version}.zip",
                   {k.removeprefix("skills/"):v for k,v in files.items() if k.startswith(SKILL)}),
         "source": (f"Persian-Video-Editor-{version}-source.zip",
-                   {"Persian-Video-Editor/"+k:v for k,v in files.items()})}
+                   {SOURCE_DIR+"/"+k:v for k,v in files.items()})}
     result = {}
     print("Source",commit,flush=True)
     for route,(name, entries) in products.items():
@@ -120,14 +121,22 @@ def build(out):
 
 def install(products, route, target):
     """Each run starts with a new environment and an empty npm cache."""
-    with ZipFile(products["source"]) as z:
-        z.extractall(target/"source")
-    source = target/"source/Persian-Video-Editor"
+    # Both archives may be unpacked in the same Downloads folder on Windows.
+    unpacked = target/"unpacked"
+    check(NAME.casefold()!=SOURCE_DIR.casefold(),"Archive roots collide on Windows")
+    for path in products.values():
+        with ZipFile(path) as z:
+            z.extractall(unpacked)
+    source = unpacked/SOURCE_DIR
+    check({d.name for d in unpacked.iterdir()}=={NAME,SOURCE_DIR},"Unexpected extraction layout")
+    for file in (unpacked/NAME).rglob("*"):
+        if file.is_file():
+            other = source/SKILL/file.relative_to(unpacked/NAME)
+            check(other.read_bytes()==file.read_bytes(),"Source and skill archives differ")
     root = source
     if route=="skill":
         root = target/"نصب مستقل"
-        with ZipFile(products["skill"]) as z:
-            z.extractall(root/"skills")
+        shutil.copytree(unpacked/NAME,root/SKILL)
         shutil.copytree(source/"tests",root/"tests")
     skill = root/SKILL
     env = dict(os.environ,PYTHONUTF8="1",PYTHONNOUSERSITE="1",PYTHONDONTWRITEBYTECODE="1")
@@ -152,9 +161,15 @@ def install(products, route, target):
     # Only the optional geometric mask fixture needs numpy.
     numpy = next(line for line in (skill/"requirements-vision.txt").read_text().splitlines()
                  if line.startswith("numpy=="))
-    call(py,"-m","pip","--disable-pip-version-check","install","--only-binary=:all:","--no-cache-dir",numpy)
+    call(py,"-m","pip","--disable-pip-version-check","install","--only-binary=:all:","--timeout","60","--no-cache-dir",numpy)
     call(py,"tests/features.py")
-    print("PASS: clean install and all tests from",route,flush=True)
+    # Only the disposable install is altered. The archives remain untouched.
+    (skill/"assets/Vazirmatn-VF.woff2").write_bytes(b"corrupt test font")
+    result = subprocess.run([py,"scripts/pve.py","doctor"],cwd=skill,env=env,
+                            capture_output=True,timeout=90)
+    check(result.returncode!=0 and b"Traceback" not in result.stderr and
+          b"Persian Video Editor" in result.stderr,"Corrupt font was not rejected cleanly")
+    print("PASS: clean install, all tests and bad font rejection from",route,flush=True)
 
 
 def main():
