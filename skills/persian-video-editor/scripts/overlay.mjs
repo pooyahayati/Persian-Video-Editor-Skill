@@ -1,21 +1,26 @@
 // Transparent, deterministic overlay. The page has no network access or file URL.
 import {spawn} from "node:child_process";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {dirname,join,isAbsolute} from "node:path";
 import {once} from "node:events";
 import puppeteer from "puppeteer-core";
 
 const [input, output] = process.argv.slice(2);
 
-const chrome = [
-  process.env.PVE_CHROME, process.env.CHROME_PATH,
+const chrome = process.env.PVE_CHROME || process.env.CHROME_PATH || [
   ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
      .filter(Boolean).flatMap(root => [root+"/Google/Chrome/Application/chrome.exe",root+"/Microsoft/Edge/Application/msedge.exe"]),
   "/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ].find(x => x && existsSync(x));
-if (!chrome) throw Error("Set PVE_CHROME to the full path of Chrome or Edge");
-if (input === "--doctor") { console.log(chrome); process.exit(0); }
-const plan = JSON.parse(readFileSync(input, "utf8"));
+if (!chrome || !isAbsolute(chrome) || !existsSync(chrome) ||
+    (process.platform==="win32" && !/\.exe$/i.test(chrome)))
+  throw Error("Set PVE_CHROME to a valid Chrome or Edge executable");
+const diagnostic=input==="--doctor";
+const plan = diagnostic ? {
+  width:360,height:640,frames:6,fps:30,events:[],style:"educational",position:"bottom",
+  layout:"classic",motion:"color",captions:[{start:0,end:.2,words:[{text:"آزمون فارسی",start:0,end:.2}]}]
+} : JSON.parse(readFileSync(input, "utf8"));
 const font = readFileSync(new URL("../assets/Vazirmatn-VF.woff2",import.meta.url)).toString("base64");
 const css = readFileSync(new URL("overlay.css",import.meta.url),"utf8");
 const browser = await puppeteer.launch({executablePath:chrome, headless:true, pipe:true,
@@ -26,7 +31,10 @@ async function setup(p, face) {
   await font.load();
   document.fonts.add(font);
   await document.fonts.ready;
-  document.body.className = p.style+" "+p.position;
+  if (font.status!=="loaded" || !document.fonts.check("750 56px Vazir","آزمون فارسی"))
+    throw Error("Vazirmatn failed to load");
+  document.body.className = [p.style,p.position,p.layout,p.motion].join(" ");
+  if(p.accent) document.querySelector("main").style.setProperty("--color",p.accent);
   document.querySelector("main").style.transform = "scale("+(p.width/1080)+")";
   const captions = document.querySelector("#caption"), visual = document.querySelector("#visual");
   function el(parent, tag, klass, text) {
@@ -46,14 +54,57 @@ async function setup(p, face) {
       throw Error("Text too long: shorten a caption or graphic");
   }
   function number(n) { return n.toLocaleString("fa-IR",{maximumFractionDigits:4}); }
+  function illustration(event) {
+    const paths={
+      clock:"M32 6a26 26 0 1 1 0 52a26 26 0 1 1 0-52 M32 16v17l11 6",
+      search:"M27 7a20 20 0 1 1 0 40a20 20 0 1 1 0-40 M42 42l15 15 M17 30l7 6 13-16",
+      bolt:"M37 4L11 37h19l-3 23 27-35H34z",
+      steps:"M6 52h18V38h15V24h17 M10 28L32 6 M16 6h16v16",
+      note:"M13 6h26l12 12v40H13z M38 6v14h13 M22 31h20 M22 42h15",
+      mail:"M6 14h52v36H6z M6 16l26 20 26-20 M7 49l16-17 M57 49L41 32",
+      tools:"M53 8l-11 11 4 7 11-11a16 16 0 0 1-20 21L17 56a7 7 0 0 1-10-10l20-20A17 17 0 0 1 53 8z M13 50l2-2",
+      compare:"M6 19h49L43 7 M55 19L43 31 M58 45H9l12 12 M9 45l12-12"
+    };
+    const panel=el(visual,"div","panel illustration");
+    const holder=el(panel,"div","icon");
+    const ns="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(ns,"svg"), path=document.createElementNS(ns,"path");
+    svg.setAttribute("viewBox","0 0 64 64");
+    path.setAttribute("d",paths[event.icon]);
+    svg.append(path);
+    holder.append(svg);
+    const copy=el(panel,"div","copy");
+    fit(el(copy,"div","label",event.title),110);
+    if(event.detail) fit(el(copy,"div","detail",event.detail),130);
+    if(panel.scrollWidth>panel.clientWidth+1) throw Error("Illustration exceeds safe width");
+  }
   function build(event) {
     visual.replaceChildren();
+    visual.className="";
+    visual.style.removeProperty("top");
     if (!event) return;
-    if (["inset","focus"].includes(event.kind)) {
+    if(event.kind==="backdrop") {
+      visual.className="behind";
+      el(visual,"div","orbit");
+      fit(el(visual,"div","backtitle",event.title),240);
+      return;
+    }
+    if(event.kind==="illustration") return illustration(event);
+    if (["inset","focus","board"].includes(event.kind)) {
+      const {y,w,h}=event.box;
+      visual.style.top=y+"px";
+      if(event.label){
+        visual.className="labeled";
+        const box=el(visual,"div","insertFrame");
+        box.style.cssText="left:"+(1080-w)/2+"px;width:"+w+"px;height:"+(h+92)+"px";
+        const label=el(box,"div","insertLabel",event.label);
+        label.style.top=(h-2)+"px";
+        fit(label,98);
+      }
       if(event.kind==="focus") {
         const ring=el(visual,"span","ring");
-        ring.style.left=(108+864*(event.x??.5))+"px";
-        ring.style.top=(499.2*(event.y??.5))+"px";
+        ring.style.left=((1080-w)/2+w*(event.x??.5))+"px";
+        ring.style.top=(h*(event.y??.5))+"px";
       }
       return;
     }
@@ -86,36 +137,97 @@ async function setup(p, face) {
     if(panel.scrollWidth>panel.clientWidth+1 || panel.offsetHeight>540)
       throw Error("Graphic exceeds safe area: shorten text");
   }
+  const stats={width:360,height:640,captions:0,ltr_runs:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
+  const seen=new Set();
+  window.phoneReport=()=>stats;
+  function assess(group, event, frame) {
+    if(!group) return;
+    const px=+((parseFloat(getComputedStyle(captions).fontSize))/3).toFixed(1);
+    const count=Array.from(group.words.map(w=>w.text).join(" ")).length;
+    const rate=+(count/(group.end-group.start)).toFixed(1);
+    const flag=reason=>{
+      const key=group.start+"/"+reason;
+      if(seen.has(key)) return;
+      seen.add(key);
+      stats.flags.push({frame,anchor:group.words[0].ids[0],reason,font_px:px,chars_per_sec:rate});
+    };
+    if(group!==prevGroup) {
+      stats.captions++;
+      const boxes=[...captions.querySelectorAll(".word")];
+      if(boxes.length!==group.words.length || boxes.some((box,i)=>box.textContent!==group.words[i].text))
+        flag("caption content");
+      let previous;
+      for(const [i,box] of boxes.entries()) {
+        if(!group.words[i].ltr) { previous=null; continue; }
+        if(!previous) stats.ltr_runs++;
+        const rect=box.getBoundingClientRect();
+        if(getComputedStyle(box).direction!=="ltr" ||
+           (previous && Math.abs(rect.top-previous.top)<1 && rect.left<previous.right-1))
+          flag("technical token order");
+        previous=rect;
+      }
+      stats.min_font_px=Math.min(stats.min_font_px??px,px);
+      stats.peak_chars_per_sec=Math.max(stats.peak_chars_per_sec,rate);
+      if(px<14) flag("small text");
+      if(rate>20) flag("fast caption");
+    }
+    const rect=captions.getBoundingClientRect();
+    if(rect.x<.04*p.width || rect.right>.96*p.width || rect.top<0 || rect.bottom>p.height)
+      flag("edge clearance");
+    if(event && event.kind!=="backdrop") {
+      const area=visual.firstElementChild?.getBoundingClientRect();
+      let top=area?.top, bottom=area?.bottom;
+      if(["inset","focus","board"].includes(event.kind)) {
+        top=event.box.y*p.height/1920;
+        bottom=top+(event.box.h+(event.label?92:0))*p.height/1920;
+      }
+      if(top<rect.bottom && bottom>rect.top) flag("graphic overlap");
+    }
+  }
   let prevGroup, prevEvent, prevKey;
-  window.draw = frame => {
+  window.draw = (frame,mask) => {
     const t=frame/p.fps;
     const group=p.captions.find(c=>c.start<=t && t<c.end);
     const active=group?.words.findIndex(w=>w.start<=t && t<w.end);
-    const event=p.events.find(e=>e.kind!=="zoom" && e.start<=t && t<e.end);
+    const event=p.events.find(e=>!["zoom","subject"].includes(e.kind)
+      && e.start<=t+1e-9 && t+1e-9<e.end);
     const phase=event?Math.min(1,(t-event.start)*7):0;
-    const key=[group?.start,active,event?.start,phase].join("/");
+    const word=group?.words[active];
+    const progress=word && p.motion!=="color" ? Math.min(1,(t-word.start)*9) : 1;
+    const key=[group?.start,active,event?.start,phase,progress,mask?frame:null].join("/");
     if (key===prevKey) return false;
     prevKey=key;
     if(group!==prevGroup) {
       captions.replaceChildren();
       captions.hidden=!group;
       if(group) {
-        for(const word of group.words){
-          const wordBox=el(captions,"bdi","word",word.text);
-          wordBox.dir=/[a-z]/i.test(word.text)&&!/[\u0600-\u06ff]/.test(word.text)?"ltr":"auto";
+        const latin=w=>w.ltr===true;
+        const english=group.words.every(latin);
+        captions.style.direction=english?"ltr":"rtl";
+        let run;
+        for(const w of group.words){
+          if (!english && latin(w)) run ??= el(captions,"span","latin");
+          else run=null;
+          const wordBox=el(run||captions,"bdi","word",w.text);
+          wordBox.dir=latin(w)?"ltr":"auto";
         }
         captions.style.fontSize="";
-        fit(captions,280);
+        fit(captions,p.layout==="lower"?218:280);
       }
-      prevGroup=group;
     }
-    Array.from(captions.children).forEach((w,i)=>w.classList.toggle("on",i===active));
+    captions.style.setProperty("--rise",(-8*Math.sin(.66*Math.PI*progress))+"px");
+    captions.style.setProperty("--draw",String(.15+.85*progress));
+    captions.querySelectorAll(".word").forEach((w,i)=>w.classList.toggle("on",i===active));
     if(prevEvent!==event) { build(event); prevEvent=event; }
+    visual.style.maskImage=mask?"url(data:image/png;base64,"+mask+")":"none";
     if(event) {
       const ease=1-(1-phase)**3;
       visual.style.opacity=.65+.35*ease;
+      visual.style.setProperty("--enter",String(.86+.14*ease));
       visual.style.transform="translateY("+((1-ease)*16)+"px)";
     }
+    if(p.phone_review) assess(group,event,frame);
+    prevGroup=group;
     return true;
   };
 }
@@ -128,17 +240,25 @@ try {
   await page.setContent('<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8">'+
     '<style>'+css+'</style><body><main><div id="visual"></div><div id="caption" hidden></div></main></body></html>');
   await page.evaluate(setup, plan, font);
+  if (diagnostic) console.log(await browser.version(),"Vazirmatn",chrome);
   encoder=spawn("ffmpeg",["-nostdin","-v","error","-f","image2pipe","-c:v","png",
-    "-r",String(plan.fps),"-i","pipe:0","-c:v","qtrle","-pix_fmt","argb",output],
+    "-r",String(plan.fps),"-i","pipe:0","-c:v","qtrle","-pix_fmt","argb",...(output?[output]:["-f","null","-"])],
     {stdio:["pipe","ignore","inherit"],windowsHide:true});
   const done=once(encoder,"close");
   let png;
+  const backdrops=plan.events.filter(e=>e.kind==="backdrop");
   for(let i=0;i<plan.frames;i++){
-    const changed=await page.evaluate(frame=>window.draw(frame),i);
+    const masked=backdrops.some(e=>i/plan.fps+1e-9>=e.start && i/plan.fps+1e-9<e.end);
+    const mask=masked?readFileSync(join(dirname(input),"mask-"+i+".png")).toString("base64"):null;
+    const changed=await page.evaluate((frame,mask)=>window.draw(frame,mask),i,mask);
     if(changed || !png) png=await page.screenshot({omitBackground:true,type:"png"});
     if(!encoder.stdin.write(png)) await once(encoder.stdin,"drain");
   }
   encoder.stdin.end();
+  if(plan.phone_review) {
+    const report=await page.evaluate(()=>window.phoneReport());
+    writeFileSync(join(dirname(input),"phone.json"),JSON.stringify(report));
+  }
   const [code]=await done;
   if(code!==0) throw Error("Overlay encoder failed: "+code);
 } finally {

@@ -1,0 +1,42 @@
+name: Persian Video Editor checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install media tools
+        shell: pwsh
+        run: choco upgrade ffmpeg -y --no-progress
+      - name: Test the skill ZIP in a Persian path
+        run: python -B -X utf8 tests/package_check.py --out "$env:RUNNER_TEMP/skill-run" --route skill
+      - name: Repeat from source in a fresh environment
+        run: python -B -X utf8 tests/package_check.py --out "$env:RUNNER_TEMP/source-run" --route source
+      - name: Check both builds have identical bytes
+        shell: pwsh
+        run: |
+          foreach ($item in Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/skill-run" -File) {
+            $second = Join-Path "$env:RUNNER_TEMP/source-run" $item.Name
+            if ((Get-FileHash -LiteralPath $item.FullName).Hash -ne (Get-FileHash -LiteralPath $second).Hash) {
+              throw "Non-repeatable archive $($item.Name)"
+            }
+          }
+      - name: Verify the exact candidate and rehearse upgrade and rollback
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'persian-video-editor-0.1.0.zip'
+          Invoke-WebRequest -Uri 'https://github.com/pooyahayati/Persian-Video-Editor-Skill/releases/download/v0.1.0/persian-video-editor-0.1.0.zip' -OutFile $old
+          python -B -X utf8 tests/rehearse_upgrade.py --out "$env:RUNNER_TEMP/skill-run" --baseline $old

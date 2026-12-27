@@ -38,3 +38,58 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
 .num{text-align:left;direction:ltr}
 .ring{position:absolute;height:104px;width:104px;border:8px solid var(--color);
  transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 4px #0f172a99}
+.latin{display:flex;direction:ltr;gap:inherit;flex-wrap:wrap;justify-content:center;max-width:100%}
+.lift #caption .on{transform:translateY(var(--rise))}
+.underline #caption .on{position:relative}
+.underline #caption .on:after{content:"";position:absolute;bottom:2px;left:2px;right:2px;
+ height:5px;border-radius:4px;background:var(--color);transform-origin:right;transform:scaleX(var(--draw))}
+.underline #caption [dir=ltr].on:after{transform-origin:left}
+.lower main{background:linear-gradient(180deg,transparent 61%,#08192555 67%,#081925 72%,#081925 82%,#07111d6b 96%)}
+.lower #caption{bottom:auto;top:76.7%;transform:translateY(-50%);max-width:888px;
+ background:none;box-shadow:none;padding:0;gap:0 18px;font-weight:840;font-size:66px;line-height:1.55}
+.lower #visual:not(.behind){top:820px;height:497px;display:flex;align-items:end;justify-content:center}
+.lower .panel{margin:0;transform-origin:bottom;scale:var(--shrink,1)}
+.lower .chart{--shrink:.86}
+.illustration{display:flex;align-items:center;text-align:right;width:fit-content;
+ max-width:860px;gap:28px;padding:27px 32px 27px 52px;border:2px solid #ffffff38;
+ box-shadow:0 20px 60px #0004}
+.copy{max-width:590px;min-width:0}
+.illustration .label{text-align:right;font-size:60px;font-weight:890;line-height:1.45}
+.detail{font-size:40px;color:#dcf4ff;font-weight:550;line-height:1.55}
+.icon{display:grid;place-items:center;flex:none;width:110px;height:110px;
+ border-radius:31px;color:#071b28;background:var(--color);transform:scale(var(--enter))}
+.icon svg{width:69px;stroke:currentColor;fill:none;stroke-width:4.7;stroke-linecap:round;stroke-linejoin:round}
+#visual.behind{top:0;width:1080px;height:1920px;mask-size:100% 100%;
+ mask-repeat:no-repeat;transform:none!important}
+.backtitle{width:863px;margin:51px auto 0;font-size:174px;font-weight:900;line-height:1.35;
+ color:#071b28;text-shadow:0 5px 0 var(--color),0 0 24px #ffffff42;white-space:nowrap;transform:scale(var(--enter))}
+.orbit{position:absolute;top:342px;left:88px;width:904px;height:366px;transform:rotate(-14deg) scale(var(--enter));
+ border:8px solid var(--color);box-shadow:0 0 20px #0003,inset 0 0 20px #0002;border-radius:50%}
+.orbit:before,.orbit:after{content:"";position:absolute;width:37px;height:37px;top:50%;margin-top:-19px;
+ border-radius:50%;background:#102438;border:7px solid var(--color)}
+.orbit:before{left:-29px}
+.orbit:after{right:-29px}
+#visual.labeled{transform:none!important}
+.insertFrame{position:absolute;top:0;
+ border-radius:0 0 24px 24px;box-shadow:0 0 0 3px #ffffff42,0 23px 42px #050e1859}
+.insertLabel{position:absolute;left:0;right:0;background:#081925;
+ padding:6px 26px;color:var(--ink);font-weight:770;font-size:48px;line-height:1.55;
+ white-space:nowrap;overflow:hidden;border-radius:0 0 24px 24px;border-top:5px solid var(--color)}
+/* Additional looks preserve the vertical graphic and caption safe zones. */
+.lecture main{--card:#0d243a;--ink:#f4faff}
+.lecture #caption{font-size:54px;font-weight:650;line-height:1.75}
+.lecture .panel,.lecture:not(.lower) #caption{border-radius:14px;border-right:9px solid var(--color)}
+.lecture .label{font-weight:770}
+.workshop main{--card:#102e2a;--ink:#f0fff9}
+.workshop .panel,.workshop:not(.lower) #caption{border:3px solid #d6ffe74d;border-radius:20px}
+.workshop #caption{font-size:60px;font-weight:800}
+.workshop .icon{border-radius:20px}
+.workshop .index{padding:0 20px;border:3px solid var(--color);border-radius:15px}
+.documentary main{--card:rgba(22,21,24,.94);--ink:#fff8e9}
+.documentary #caption{font-size:52px;font-weight:600;letter-spacing:normal}
+.documentary .panel,.documentary:not(.lower) #caption{border-radius:5px;border-bottom:4px solid var(--color)}
+.documentary .label{font-weight:650}
+.spotlight main{--card:#261533;--ink:#fff8ff}
+.spotlight #caption{font-size:70px;font-weight:900;line-height:1.45}
+.spotlight .panel,.spotlight:not(.lower) #caption{border-radius:44px;box-shadow:0 9px 0 #120b20cc}
+.spotlight .keyword .label{font-size:82px;font-weight:900}

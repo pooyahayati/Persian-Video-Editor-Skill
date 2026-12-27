@@ -25,3 +25,12 @@ measurements.json
 *.flac
 *.avi
 *.m4v
+
+# Keep recordings, references and individual evaluations outside version control.
+trial/
+trial-*/
+forms/
+records/
+sealed.json
+*.xlsx
+!tests/field/templates/*.xlsx

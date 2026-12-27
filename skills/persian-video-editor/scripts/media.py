@@ -1,66 +1,116 @@
 """Local media and audio operations. Time intervals are half-open."""
 import array
-import hashlib
 import json
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import random
 import re
-import subprocess
 import sys
 import wave
 
+from assets import STILLS, stage
+from media_tools import file_id, run
+from looks import checked_profile, enrich
 from timeline import FPS, require
+from vision import MASK_HEIGHT, MASK_WIDTH, matte_frames, window
 
 HERE = Path(__file__).resolve().parent
 SR = 48000
 
 
-def run(cmd, timeout=1800):
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
-    if proc.returncode:
-        raise ValueError(f"{cmd[0]} failed: {proc.stderr.decode('utf-8','replace')[-1600:]}")
-    return proc
-
-
-def file_id(path):
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
-def probe(path):
+def probe(path, require_audio=True):
     meta = json.loads(run(["ffprobe", "-v", "error", "-show_format", "-show_streams",
                            "-of", "json", str(path.resolve())]).stdout)
     video = next((s for s in meta["streams"] if s["codec_type"] == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
-    audio = next((s for s in meta["streams"] if s["codec_type"] == "audio"), None)
-    require(video and audio, "Expected a recording with video and audio")
-    require("duration" in meta["format"], "Source has no measurable duration")
-    return dict(duration=float(meta["format"]["duration"]), width=video["width"],
-                height=video["height"], fps=video.get("avg_frame_rate"),
+    audio = [s for s in meta["streams"] if s["codec_type"] == "audio"]
+    require(video and (audio or not require_audio), "Expected a recording with video and audio")
+    container = meta["format"]
+    require("duration" in container, "Source has no measurable duration")
+    duration = float(container["duration"])
+    require(math.isfinite(duration) and duration > 0, "Invalid source duration")
+    origin = float(container.get("start_time", 0))
+    tracks = [dict(track=i, stream=s["index"], default=bool(s.get("disposition", {}).get("default")),
+                   start=round(float(s.get("start_time",origin))-origin,6),
+                   duration=float(s.get("duration",duration)), language=s.get("tags",{}).get("language"))
+              for i,s in enumerate(audio)]
+    return dict(duration=duration, width=video["width"], height=video["height"],
+                fps=video.get("avg_frame_rate"), origin=origin,
+                video_start=round(float(video.get("start_time",origin))-origin,6),
                 rotation=next((x["rotation"] for x in video.get("side_data_list", [])
                                if "rotation" in x), 0),
-                audio_seconds=float(audio.get("duration", meta["format"]["duration"])),
-                video_seconds=float(video.get("duration", meta["format"]["duration"])))
+                audio_tracks=tracks, audio_seconds=tracks[0]["duration"] if tracks else 0.,
+                video_seconds=float(video.get("duration",duration)))
 
 
-def extract(path, wav):
+# FFmpeg rebases input timestamps to the container origin. Keep that offset
+# exactly once: fill late audio with silence, late video with its first frame.
+AUDIO_CLOCK = f"aresample={SR}:async=1:first_pts=0"
+SILENCE_DB = -85.0
+
+
+def peak_db(source, track=0, voice_script=None):
+    """Measure decoded samples, including the actual retained voice before SFX."""
+    require(type(track) is int and track >= 0, "Invalid --audio-track")
+    args = (["-/filter_complex", str(voice_script), "-map", "[meter]"] if voice_script else
+            ["-map", f"0:a:{track}", "-af", "volumedetect"])
+    log = run(["ffmpeg","-v","info","-nostats","-nostdin","-i",str(source),*args,
+               "-vn","-f","null","-"]).stderr
+    match = re.search(rb"max_volume:\s*(-?[\d.]+)\s*dB",log)
+    require(match, "اندازه‌گیری صدای مسیر انتخابی ممکن نشد.")
+    return float(match[1])
+
+
+def choose_audio(source, info, requested=None):
+    tracks = info["audio_tracks"]
+    require(tracks, "فایل مسیر صدا ندارد.")
+    require(requested is None or type(requested) is int and 0 <= requested < len(tracks),
+            f"--audio-track باید عدد صحیح از ۰ تا {len(tracks)-1} باشد.")
+    measured = [{**s, "peak_db":peak_db(source,s["track"])} for s in tracks
+                if requested is None or s["track"] == requested]
+    audible = [s for s in measured if s["peak_db"] > SILENCE_DB]
+    defaults = [s for s in audible if s["default"]]
+    if requested is not None:
+        chosen, reason = measured[0], "explicit"
+    elif len(defaults)==1:
+        chosen, reason = defaults[0], "audible default"
+    elif len(audible)==1:
+        chosen, reason = audible[0], "only audible track"
+    elif not audible and len(tracks)==1:
+        chosen, reason = measured[0], "silent"
+    else:
+        raise ValueError("انتخاب مسیر صدا مبهم است. با --audio-track مسیر گفتار را مشخص کنید (از ۰).")
+    return dict(chosen, reason=reason, candidates=measured)
+
+
+def extract(path, wav, track=0):
+    require(type(track) is int and track >= 0, "Invalid --audio-track")
+    clock = AUDIO_CLOCK+",aresample=16000,aformat=channel_layouts=mono,silencedetect=n=-36dB:d=0.45"
     log = run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path),
-               "-map", "0:a:0", "-af", "silencedetect=n=-36dB:d=0.45",
+               "-map", f"0:a:{track}", "-af", clock,
                "-ac", "1", "-ar", "16000", str(wav)]).stderr.decode("utf8", "replace")
     starts = re.findall(r"silence_start: (-?[\d.]+)", log)
     ends = re.findall(r"silence_end: (-?[\d.]+)", log)
     return [(float(a), float(b)) for a, b in zip(starts, ends)]
 
 
-def recognize(wav, path):
+def speech_model(path):
     try:
         from faster_whisper import WhisperModel
     except ImportError as ex:
         raise ValueError("Install requirements-asr.txt or use --words") from ex
     require(path.is_dir(), "Provide --model with a local multilingual model directory")
+    # A missing tokenizer would otherwise trigger a provider lookup.
+    require(all((path/name).is_file() for name in ("model.bin","config.json","tokenizer.json")),
+            "Incomplete local speech model. Check model.bin, config.json and tokenizer.json")
     model = WhisperModel(str(path.resolve()), device="cpu", compute_type="int8",
                          local_files_only=True)
+    require(model.model.is_multilingual, "The speech model must support Persian")
+    return model
+
+
+def recognize(wav, path, dialogue=None):
+    model = speech_model(path)
     # FFmpeg already decoded 16 kHz mono PCM. Pass its exact samples, avoiding
     # a second decode and a version-sensitive av.open(metadata_errors=...) call.
     import numpy as np
@@ -68,7 +118,12 @@ def recognize(wav, path):
         require((audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
                 == (1, 2, 16000), "Expected mono PCM16 at 16 kHz")
         samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
-    parts, _ = model.transcribe(samples.astype(np.float32)/32768.0, language="fa",
+    samples = samples.astype(np.float32)/32768.0
+    if dialogue is not None:
+        from editorial import align_dialogue
+        words, phrases = align_dialogue(model, samples, dialogue)
+        return words, [], phrases
+    parts, _ = model.transcribe(samples, language="fa",
                                 word_timestamps=True, vad_filter=True)
     words, flags = [], []
     for segment in parts:
@@ -82,28 +137,91 @@ def recognize(wav, path):
                 continue
             words.append(dict(text=text, start=float(w.start), end=float(w.end),
                               probability=float(w.probability)))
-    return words, flags
+    return words, flags, None
+
+
+def reference_profile(source, duration):
+    """Estimate pacing and a legible accent from the supplied video alone."""
+    import colorsys
+    from collections import Counter
+    log = run(["ffmpeg","-v","info","-nostdin","-i",str(source),"-an","-vf",
+               r"select=gt(scene\,.32),showinfo","-f","null","-"]).stderr
+    cuts = []
+    for value in re.findall(rb"pts_time:\s*([\d.]+)", log):
+        t = round(float(value), 3)
+        if .25 < t < duration-.25 and (not cuts or t-cuts[-1] >= .45):
+            cuts.append(t)
+    raw = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
+               "-vf",f"fps=12/{duration}:start_time=0,scale=64:64:flags=area","-frames:v","12",
+               "-pix_fmt","rgb24","-f","rawvideo","-"]).stdout
+    require(raw and len(raw)%(64*64*3)==0, "Incomplete reference colors")
+    votes = Counter()
+    brightness = squared = saturation = 0.
+    for r,g,b in zip(raw[0::3],raw[1::3],raw[2::3]):
+        h,s,v = colorsys.rgb_to_hsv(r/255, g/255, b/255)
+        y = (.2126*r+.7152*g+.0722*b)/255
+        brightness += y
+        squared += y*y
+        saturation += s
+        if s > .28 and v > .5 and not (.01 < h < .10 and r > g > b):
+            votes[round(h*24)%24] += 1
+    accent = None
+    if votes and votes.most_common(1)[0][1] > len(raw)/600:
+        hue = votes.most_common(1)[0][0]/24
+        rgb = colorsys.hsv_to_rgb(hue, .45, .98)
+        accent = "#" + "".join(f"{round(c*255):02x}" for c in rgb)
+    palette = []
+    for bucket, weight in votes.most_common():
+        if len(palette) >= 3 or weight <= len(raw)/600:
+            break
+        if any(min(abs(bucket-b),24-abs(bucket-b)) <= 2 for b in palette):
+            continue
+        palette.append(bucket)
+    colors = ["#" + "".join(f"{round(c*255):02x}" for c in colorsys.hsv_to_rgb(b/24,.45,.98))
+              for b in palette]
+    n = len(raw)//3
+    brightness /= n
+    mean = duration/(len(cuts)+1)
+    return dict(palette=colors, brightness=round(brightness,4), saturation=round(saturation/n,4),
+                contrast=round(math.sqrt(max(0.,squared/n-brightness**2)),4),
+                cut_candidates=cuts, mean_shot=round(mean, 3), accent=accent,
+                cue_spacing=round(min(6., max(2.6, mean*.7)), 2),
+                motion="lift" if mean < 3 else "underline" if mean < 8 else "color",
+                sample_count=len(raw)//(64*64*3))
+
+
+def analyze_reference(source, duration=None):
+    source = source.resolve(strict=True)
+    require(source.is_file(), "Expected a local reference file")
+    duration = duration or probe(source, require_audio=False)["duration"]
+    require(duration > 0 and math.isfinite(duration), "Invalid reference duration")
+    basic = reference_profile(source, duration)
+    count = min(360, max(2, round(duration*5)))
+    hz = count/duration
+    pixels = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
+                  "-vf",f"fps={count}/{duration}:start_time=0,scale=64:36:flags=area,format=gray",
+                  "-frames:v",str(count),"-f","rawvideo","-"]).stdout
+    profile = enrich(basic, duration, pixels, hz)
+    profile["sha256"] = file_id(source)
+    return checked_profile(profile)
 
 
 def inspect_video(source, directory):
     """Sample the entire reference and measure candidate scene changes, not their intent."""
     source = source.resolve(strict=True)
     require(not directory.exists(), "Use a fresh inspection directory")
-    info = probe(source)
+    info = probe(source, require_audio=False)
     directory.mkdir(parents=True)
     duration = info["duration"]
     sample = duration / 12
-    log = run(["ffmpeg","-v","info","-nostdin","-i",str(source),"-an",
-               "-vf",r"select=gt(scene\,.32),showinfo","-f","null","-"]).stderr
-    cuts = [round(float(s), 3) for s in re.findall(rb"pts_time:\s*([\d.]+)", log)]
+    info.update(analyze_reference(source, duration))
     # One centred sample per twelfth. All timestamps refer to the uncut source.
     run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-an","-vf",
-         f"fps=12/{duration},scale=256:320:force_original_aspect_ratio=decrease,"
+         f"fps=12/{duration}:start_time=0,scale=256:320:force_original_aspect_ratio=decrease,"
          "pad=256:320:(ow-iw)/2:(oh-ih)/2,tile=4x3:padding=4:margin=4",
          "-frames:v","1",str(directory/"shots.jpg")])
     require((directory/"shots.jpg").is_file(), "No contact sheet produced")
-    info.update(cut_candidates=cuts, mean_shot=round(duration/(len(cuts)+1),3),
-                sample_times=[round((i+.5)*sample,3) for i in range(12)])
+    info.update(sample_times=[round((i+.5)*sample,3) for i in range(12)])
     (directory/"measurements.json").write_text(json.dumps(info, indent=2), encoding="utf8")
     print(directory/"shots.jpg")
 
@@ -117,13 +235,22 @@ def effects(plan, file):
         if not kind:
             continue
         start = round(event["start"] * SR)
-        size = int(SR * {"click": .044, "pop": .106, "swish": .18}[kind])
+        size = int(SR * {"click": .044, "pop": .106, "swish": .18,
+                         "tap": .072, "tick": .026, "paper": .21}[kind])
         last = 0
         for i in range(min(size, len(buf) - start)):
             t, u = i / SR, i / size
             if kind == "swish":
                 last = .8 * last + .2 * rng.uniform(-1, 1)
                 sample = last * math.sin(math.pi*u) ** 2
+            elif kind == "paper":
+                noise = rng.uniform(-1, 1)
+                sample = (noise-last)*.38*math.sin(math.pi*u)**2*(.6+.4*math.cos(44*u))
+                last = noise
+            elif kind == "tap":
+                sample = (.7*math.sin(1600*t)+.3*math.sin(3210*t))*math.exp(-6*u)
+            elif kind == "tick":
+                sample = (.8*math.sin(11200*t)+.2*rng.uniform(-1,1))*math.exp(-7*u)
             elif kind == "pop":
                 sample = math.sin(math.tau * (760*t-2100*t*t)) * math.exp(-5*u)
             else:
@@ -136,9 +263,154 @@ def effects(plan, file):
         target.writeframes(buf.tobytes())
 
 
-def render(source, folder, plan, work, width, out):
+def crop_focus(plan):
+    """A balanced expression keeps FFmpeg parser depth small on long takes."""
+    points = plan.get("tracking", [])
+    if not points:
+        return str(plan.get("focus_x", .5))
+    if len(points) == 1:
+        return str(points[0]["focus_x"])
+
+    def interval(i, j):
+        if j == i+1:
+            a, b = points[i], points[j]
+            speed = (b["focus_x"]-a["focus_x"])/(b["frame"]-a["frame"])
+            return f"({a['focus_x']:.7f}+(n-{a['frame']})*({speed:.10f}))"
+        k = (i+j)//2
+        return f"if(lt(n,{points[k]['frame']}),{interval(i,k)},{interval(k,j)})"
+
+    return interval(0, len(points)-1)
+
+
+def phone_sheet(plan, work, video):
+    report = json.loads((work/"phone.json").read_text(encoding="utf-8"))
+    # Prioritize flagged frames and labeled inserts, then spread the remaining
+    # samples across caption midpoints. Avoid near-duplicates when possible.
+    candidates = [r["frame"] for r in report["flags"]]
+    for event in plan["events"]:
+        if event["kind"] == "board" or event.get("label"):
+            candidates.insert(0, int((event["start"]+event["end"])*FPS/2))
+    midpoints = [int((c["start"]+c["end"])*FPS/2) for c in plan["captions"]]
+    for k in (1, 3, 5, 7):
+        target = int(plan["frames"]*k/8)
+        candidates.append(min(midpoints, key=lambda n: abs(n-target)) if midpoints else target)
+    candidates += midpoints
+    selected = []
+    for gap in (FPS*.7, 1):
+        for frame in candidates:
+            if len(selected) == 4:
+                break
+            if all(abs(frame-other) >= gap for other in selected):
+                selected.append(frame)
+    selected.sort()
+    selector = "+".join(f"eq(n,{n})" for n in selected)
+    tile = "2x2" if len(selected)>2 else f"{len(selected)}x1"
+    run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(video), "-an", "-vf",
+         f"select='{selector}',scale=360:640:flags=lanczos,tile={tile}:nb_frames={len(selected)}",
+         "-frames:v", "1", str(video.parent/"phone.png")])
+    require((video.parent/"phone.png").is_file(), "No phone review sheet")
+    plan["phone"] = dict(report, sheet_frames=selected)
+
+
+def mask_input(path):
+    return ["-f","rawvideo","-pixel_format","gray","-video_size",f"{MASK_WIDTH}x{MASK_HEIGHT}",
+            "-framerate",str(FPS),"-i",str(path)]
+
+
+def cutout_layer(source, plan, geometry, width, height, work, dest):
+    """Straight-alpha clean plate after cuts and crop, before zoom, graphics or sound."""
+    graph = (f"[0:V:0]{geometry},format=rgb24[clean];"
+             f"[1:v]scale={width}:{height}:flags=bilinear,format=gray[alpha];"
+             "[clean][alpha]alphamerge,format=argb[plate]")
+    script = work/"cutout.txt"
+    script.write_text(graph, encoding="utf8")
+    run(["ffmpeg","-v","error","-nostdin","-i",str(source),*mask_input(work/"subject.gray"),
+         "-/filter_complex",str(script),"-map","[plate]","-an","-frames:v",str(plan["frames"]),
+         "-c:v","qtrle","-pix_fmt","argb",str(dest)])
+    meta = json.loads(run(["ffprobe","-v","error","-show_streams","-of","json",str(dest)]).stdout)
+    streams = meta["streams"]
+    require(len(streams)==1 and streams[0].get("pix_fmt")=="argb" and
+            int(streams[0].get("nb_frames",0))==plan["frames"], "Invalid cutout stream")
+
+
+def subject_filters(graph, plan, width, height):
+    """Each mask is consumed on its own lane, before inserts and foreground captions."""
+    events = [e for e in plan["events"] if e["kind"] == "subject"]
+    if not events:
+        return "framed", 3
+    labels = "".join(f"[mask{i}]" for i in range(len(events)))
+    split = f",split={len(events)}" if len(events)>1 else ""
+    graph.append(f"[3:v]scale={width}:{height}:flags=bilinear,format=gray{split}{labels}")
+    base = "framed"
+    for i, event in enumerate(events):
+        effect = event["effect"]
+        if effect == "blur":
+            op = f"gblur=sigma={width*.021:.3f}:steps=2"
+        elif effect == "mono":
+            op = "hue=s=0"
+        else:
+            default = "#000000" if effect=="dim" else "#102239" if effect=="solid" else plan["accent"]
+            color = event.get("color",default)[1:]
+            op = f"drawbox=x=0:y=0:w=iw:h=ih:color=0x{color}:t=fill"
+        a,b = window(event)
+        graph.extend([f"[{base}]split[base{i}][filter{i}]",
+                      f"[filter{i}]{op},format=yuv420p[treated{i}]",
+                      f"[treated{i}][mask{i}]alphamerge[fx{i}]",
+                      f"[base{i}][fx{i}]overlay=enable='between(t,{(a-.5)/FPS:.9f},{(b-.5)/FPS:.9f})'"
+                      f":eof_action=pass[subject{i}]"])
+        base = f"subject{i}"
+    return base, 4
+
+
+def voice_filters(keeps, track):
+    """One graph for the retained voice meter and the mix, on the same sample grid."""
+    require(type(track) is int and track >= 0, "Invalid audio.track")
+    graph = []
+    per = SR // FPS
+    for i, span in enumerate(keeps):
+        a, b = span["first"]*per, span["stop"]*per
+        length = (b-a)/SR
+        fades = (",afade=t=in:d=0.005" if i else "")
+        if i+1 < len(keeps):
+            fades += f",afade=t=out:st={length-.005:.6f}:d=0.005"
+        graph.append(f"[0:a:{track}]{AUDIO_CLOCK},apad=whole_len={b},"
+                     f"atrim=start_sample={a}:end_sample={b},asetpts=PTS-STARTPTS{fades}[cut{i}]")
+    labels = "".join(f"[cut{i}]" for i in range(len(keeps)))
+    graph.append(f"{labels}concat=n={len(keeps)}:v=0:a=1[voice]")
+    return graph
+
+
+def check_voice(source, plan, work):
+    if "audio" not in plan:
+        plan["audio"] = choose_audio(source, probe(source))
+    track = plan["audio"]["track"]
+    graph = voice_filters(plan["keeps"], track)
+    meter = work / "voice-meter.txt"
+    meter.write_text(";\n".join(graph+["[voice]volumedetect[meter]"]), encoding="utf8")
+    peak = peak_db(source, track, meter)
+    plan["audio"]["retained_peak_db"] = peak
+    if peak <= SILENCE_DB:
+        require(plan.get("allow_silent") is True,
+                "سکوت کامل در صدای باقی‌مانده. مسیر صدا و برش‌ها را بررسی کنید. برای سکوت عمدی --allow-silent بدهید.")
+        plan["warnings"].append("سکوت در صدای اصلی با درخواست صریح پذیرفته شد.")
+    return graph
+
+
+def render(source, folder, plan, work, width, out, portrait_model=None):
+    staged = stage(folder, plan, work)
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
+    keeps = plan["keeps"]
+    voice = check_voice(source, plan, work)
+    select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
+    timing = (f"fps={FPS}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={keeps[-1]['stop']},"
+              f"select='{select}',setpts=N/({FPS}*TB),setsar=1")
+    focus = crop_focus(plan)
+    crop = (f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height}:'(iw-ow)*{focus}':(ih-oh)/2")
+    matte_frames(source, plan, work, portrait_model, timing + "," + crop)
+    if plan.get("cutout"):
+        cutout_layer(source, plan, timing+","+crop, width, height, work, out.parent/"subject.mov")
     preview = work / "overlay.mov"
     payload = work / "render.json"
     payload.write_text(json.dumps({**plan, "width": width, "height": height}), encoding="utf-8")
@@ -148,21 +420,13 @@ def render(source, folder, plan, work, width, out):
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", str(source),
            "-i", str(preview), "-i", str(audio)]
     # Normalize variable-rate footage once, then use the same frame ranges for both streams.
-    keeps = plan["keeps"]
     per = SR // FPS
-    select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
-    graph = [f"[0:V:0]fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
-             f"select='{select}',setpts=N/({FPS}*TB),setsar=1[v]"]
-    for i, span in enumerate(keeps):
-        a, b = span["first"]*per, span["stop"]*per
-        length = (b-a)/SR
-        fades = (",afade=t=in:d=0.005" if i else "")
-        if i+1 < len(keeps):
-            fades += f",afade=t=out:st={length-.005:.6f}:d=0.005"
-        graph.append(f"[0:a:0]aresample={SR}:async=1:first_pts=0,apad=whole_len={b},"
-                     f"atrim=start_sample={a}:end_sample={b},asetpts=PTS-STARTPTS{fades}[cut{i}]")
-    labels = "".join(f"[cut{i}]" for i in range(len(keeps)))
-    graph.append(f"{labels}concat=n={len(keeps)}:v=0:a=1[voice]")
+    boards = [i for i, e in enumerate(plan["events"]) if e["kind"] == "board"]
+    # Split the retimed source before reframing so a board outside the portrait
+    # window remains available at exactly the same instant, even after cuts.
+    split = (f",split={len(boards)+1}"+"".join(f"[detail{i}]" for i in boards)) if boards else ""
+    graph = [f"[0:V:0]{timing}{split}[v]"]
+    graph.extend(voice)
     if plan.get("fit") == "contain":
         graph.extend(["[v]split[wall][person]",
                       f"[wall]scale={width}:{height}:force_original_aspect_ratio=increase,"
@@ -170,10 +434,10 @@ def render(source, folder, plan, work, width, out):
                       f"[person]scale={width}:{height}:force_original_aspect_ratio=decrease[fg]",
                       "[bg][fg]overlay=(W-w)/2:(H-h)/2[framed]"])
     else:
-        focus = plan.get("focus_x", .5)
-        graph.append(f"[v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-                     f"crop={width}:{height}:(iw-ow)*{focus}:(ih-oh)/2[framed]")
-    base = "framed"
+        graph.append(f"[v]{crop}[framed]")
+    base, first_insert = subject_filters(graph, plan, width, height)
+    if first_insert == 4:
+        cmd.extend(mask_input(work/"effects.gray"))
     inserts = 0
     for i, e in enumerate(plan["events"]):
         start, end = e["start"], e["end"]
@@ -184,21 +448,27 @@ def render(source, folder, plan, work, width, out):
             graph.extend([f"[{base}]split[main{i}][close{i}]",
                           f"[close{i}]scale={zw}:{zh},crop={width}:{height}[punch{i}]",
                           f"[main{i}][punch{i}]overlay=enable='{active}'[v{i}]"])
-        elif e["kind"] in ("inset", "focus"):
-            rel = Path(e["file"])
-            media = (folder / rel).resolve()
-            require(not rel.is_absolute() and media.is_relative_to(folder) and media.is_file()
-                    and media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"),
-                    "Use a project-local picture or video")
-            if media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                cmd.extend(["-loop", "1", "-framerate", str(FPS)])
-            cmd.extend(["-t", str(end-start), "-i", str(media)])
-            w, h = 2*round(width*.4), 2*round(height*.13)
-            y = 947/1920 if plan["position"] == "top" else 225/1920
-            graph.extend([f"[{3+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
+        elif e["kind"] in ("inset", "focus", "board"):
+            if e["kind"] == "board":
+                x, y, rw, rh = e["region"]
+                feed = f"[detail{i}]crop=iw*{rw}:ih*{rh}:iw*{x}:ih*{y},"
+            else:
+                media = staged[PureWindowsPath(e["file"]).as_posix()]
+                cmd.extend(["-i", str(media)])
+                first, stop = window(e)
+                offset = round(e.get("offset",0)*FPS)
+                pad = ",tpad=stop_mode=clone:stop=-1" if media.suffix in STILLS else ""
+                feed = (f"[{first_insert+inserts}:V:0]setpts=PTS-STARTPTS,fps={FPS}{pad},"
+                        f"trim=start_frame={offset}:end_frame={offset+stop-first},"
+                        f"setpts=(N+{first})/({FPS}*TB),")
+                active = f"gte(n,{first})*lt(n,{stop})"
+                inserts += 1
+            box = e["box"]
+            w, h = 2*round(width*box["w"]/2160), 2*round(height*box["h"]/3840)
+            y = box["y"]/1920
+            graph.extend([feed +
                           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[card{i}]",
                           f"[{base}][card{i}]overlay=(W-w)/2:H*{y}:enable='{active}':eof_action=pass[v{i}]"])
-            inserts += 1
         else:
             continue
         base = f"v{i}"
@@ -206,13 +476,21 @@ def render(source, folder, plan, work, width, out):
                   "[voice]asplit[main][key]",
                   "[2:a][key]sidechaincompress=threshold=0.04:ratio=4:attack=4:release=190[fx]",
                   "[main][fx]amix=inputs=2:duration=first:normalize=0,"
-                  "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[mix]"])
+                  # A short, silent preview can yield nonfinite loudnorm samples.
+                  # Normalize with a complete window and trim exactly to the timeline.
+                  "apad=whole_dur=3.2,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,"
+                  f"atrim=end_sample={plan['frames']*per}[mix]"])
     script = work / "mix.txt"
     script.write_text(";\n".join(graph), encoding="utf8")
     run([*cmd, "-/filter_complex", str(script), "-map", "[out]", "-map", "[mix]",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac",
          "-b:a", "160k", "-movflags", "+faststart", "-t", f"{seconds:.7f}", str(out)])
+    if plan.get("phone_review"):
+        phone_sheet(plan, work, out)
     info = probe(out)
+    info["output_peak_db"] = peak_db(out)
+    require(info["output_peak_db"] > SILENCE_DB or plan["audio"]["retained_peak_db"] <= SILENCE_DB,
+            "سکوت در خروجی نهایی با وجود صدای اصلی. خروجی تحویل نشد.")
     require((info["width"], info["height"]) == (width, height), "Unexpected output dimensions")
     require(max(abs(info[k]-seconds) for k in ("video_seconds", "audio_seconds")) <= 1/FPS+.001,
             "Stream duration mismatch")

@@ -1,0 +1,3 @@
+# Optional. Same runtime versions as the tested local speech environment.
+numpy==2.5.5
+onnxruntime==1.32.0

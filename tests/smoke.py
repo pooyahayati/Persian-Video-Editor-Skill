@@ -53,18 +53,25 @@ def test(root):
     cli("plan", original, project, "--words", words, fail=True)
     file = project/"edit.json"
     data = json.loads(file.read_text(encoding="utf8"))
-    assert len(data["cuts"]) == 1 and data["events"][0]["anchor"] == "w4"
+    assert len(data["cuts"]) == 1 and data["events"] == []
+    assert data["cuts"][0]["enabled"] is False and data["experimental"] == []
+    opt = root/"quiet"
+    cli("plan",original,opt,"--words",words,"--apply-quiet-cuts")
+    explicit = json.loads((opt/"edit.json").read_text(encoding="utf8"))
+    assert explicit["cuts"][0]["enabled"] is True and "quiet-cuts" in explicit["experimental"]
+    assert any(r["proposal"]["anchor"]=="w4" and r["proposal"]["value"]==2
+               for r in data["review"] if "proposal" in r)
     data["cuts"] = [{"start":0,"end":.3},{"start":4.3,"end":5}]
     data["events"] = [
-        {"kind":"chart","anchor":"w1","title":"مقایسه", "unit":"ساعت", "duration":1.35,
+        {"kind":"chart","origin":"manual","verified":True,"anchor":"w1","title":"مقایسه", "unit":"ساعت", "duration":1.35,
          "items":[{"label":"قبل","value":-2},{"label":"فعلی","value":0},{"label":"بعد","value":3}]},
         {"kind":"zoom","anchor":"w3","scale":1.12,"duration":.6},
         {"kind":"step","title":"مرحله دوم","anchor":"w4","index":"۲","duration":1,"sound":"pop"}]
     file.write_text(json.dumps(data),encoding="utf8")
-    result = Path(cli("render",project,"--width",360))
+    result = Path(cli("render",project,"--allow-silent","--width",360))
     video = result/"video.mp4"
     report = json.loads((result/"checks.json").read_text(encoding="utf8"))
-    assert not report["warnings"]
+    assert len(report["warnings"])==1 and "سکوت" in report["warnings"][0]
     for field in ("audio_seconds","video_seconds"):
         assert abs(report["media"][field]-4) <= 1/30
     assert (result/"review.html").is_file()
@@ -97,6 +104,28 @@ def test(root):
     assert max(map(abs,samples[:21000])) < 120
     assert max(map(abs,samples[22400:23000])) > 150
     assert hashlib.sha256(original.read_bytes()).digest() == old
+    # Repeat with a local labeled image and a deliberately fast phrase in
+    # two layouts. Check the browser's measurements and the decoded picture.
+    call("ffmpeg","-v","error","-f","lavfi","-i","color=c=0xb82e5a:s=300x136",
+         "-frames:v","1",project/"نمونه.png")
+    cli("assets",project,"نمونه.png","--license","Generated for this test")
+    data["events"] = [dict(kind="focus",anchor="w1",file="نمونه.png",duration=.9,
+                            x=.5,y=.52,label="جای دکمه")]
+    data["phrases"] = [["w1"],["w2","w3"],["w4","w5"]]
+    data["corrections"] = [dict(ids=["w1"],text="بخش آموزشی کوتاه")]
+    sizes = []
+    for layout in ("classic","lower"):
+        data["layout"] = layout
+        file.write_text(json.dumps(data),encoding="utf8")
+        pack = Path(cli("render",project,"--allow-silent","--width",360,"--preview",1.7,"--phone"))
+        stats = json.loads((pack/"checks.json").read_text(encoding="utf8"))["phone"]
+        assert stats["captions"] == 2 and (pack/"phone.png").stat().st_size>10000
+        assert {f["reason"] for f in stats["flags"]} == {"fast caption"}, stats
+        sizes.append(stats["min_font_px"])
+        shot = frame(pack/"video.mp4",.45)
+        assert sum(shot[i]>145 and shot[i+1]<90 for i in range(0,len(shot),3))>7000
+    assert sizes[1]>sizes[0]>=14, sizes
+    print("Phone text sizes",sizes)
     data["source"]["sha256"] = "0"*64
     file.write_text(json.dumps(data), encoding="utf8")
     cli("render",project,fail=True)
