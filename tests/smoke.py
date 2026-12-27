@@ -53,18 +53,20 @@ def test(root):
     cli("plan", original, project, "--words", words, fail=True)
     file = project/"edit.json"
     data = json.loads(file.read_text(encoding="utf8"))
-    assert len(data["cuts"]) == 1 and data["events"][0]["anchor"] == "w4"
+    assert len(data["cuts"]) == 1 and data["events"] == []
+    assert any(r["proposal"]["anchor"]=="w4" and r["proposal"]["value"]==2
+               for r in data["review"] if "proposal" in r)
     data["cuts"] = [{"start":0,"end":.3},{"start":4.3,"end":5}]
     data["events"] = [
-        {"kind":"chart","anchor":"w1","title":"مقایسه", "unit":"ساعت", "duration":1.35,
+        {"kind":"chart","origin":"manual","verified":True,"anchor":"w1","title":"مقایسه", "unit":"ساعت", "duration":1.35,
          "items":[{"label":"قبل","value":-2},{"label":"فعلی","value":0},{"label":"بعد","value":3}]},
         {"kind":"zoom","anchor":"w3","scale":1.12,"duration":.6},
         {"kind":"step","title":"مرحله دوم","anchor":"w4","index":"۲","duration":1,"sound":"pop"}]
     file.write_text(json.dumps(data),encoding="utf8")
-    result = Path(cli("render",project,"--width",360))
+    result = Path(cli("render",project,"--allow-silent","--width",360))
     video = result/"video.mp4"
     report = json.loads((result/"checks.json").read_text(encoding="utf8"))
-    assert not report["warnings"]
+    assert len(report["warnings"])==1 and "سکوت" in report["warnings"][0]
     for field in ("audio_seconds","video_seconds"):
         assert abs(report["media"][field]-4) <= 1/30
     assert (result/"review.html").is_file()
@@ -109,7 +111,7 @@ def test(root):
     for layout in ("classic","lower"):
         data["layout"] = layout
         file.write_text(json.dumps(data),encoding="utf8")
-        pack = Path(cli("render",project,"--width",360,"--preview",1.7,"--phone"))
+        pack = Path(cli("render",project,"--allow-silent","--width",360,"--preview",1.7,"--phone"))
         stats = json.loads((pack/"checks.json").read_text(encoding="utf8"))["phone"]
         assert stats["captions"] == 2 and (pack/"phone.png").stat().st_size>10000
         assert {f["reason"] for f in stats["flags"]} == {"fast caption"}, stats

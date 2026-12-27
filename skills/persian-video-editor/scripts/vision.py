@@ -134,7 +134,7 @@ def face_profile(source, info, path, run, follow=False):
     require(min(w, h) >= 16, "Unexpected aspect ratio for face detection")
     left, top = (320-w)//2, (240-h)//2
     raw = run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-map", "0:V:0",
-               "-an", "-vf", f"fps={count}/{duration},scale={w}:{h},format=rgb24,"
+               "-an", "-vf", f"fps={count}/{duration}:start_time=0,scale={w}:{h},format=rgb24,"
                f"pad=320:240:{left}:{top}", "-frames:v", str(count), "-f", "rawvideo", "-"]).stdout
     detections = []
     for frame in np.frombuffer(raw, np.uint8).reshape((-1, 240, 320, 3)):

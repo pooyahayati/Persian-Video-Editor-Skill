@@ -35,20 +35,71 @@ def probe(path, require_audio=True):
                            "-of", "json", str(path.resolve())]).stdout)
     video = next((s for s in meta["streams"] if s["codec_type"] == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
-    audio = next((s for s in meta["streams"] if s["codec_type"] == "audio"), None)
+    audio = [s for s in meta["streams"] if s["codec_type"] == "audio"]
     require(video and (audio or not require_audio), "Expected a recording with video and audio")
-    require("duration" in meta["format"], "Source has no measurable duration")
-    return dict(duration=float(meta["format"]["duration"]), width=video["width"],
-                height=video["height"], fps=video.get("avg_frame_rate"),
+    container = meta["format"]
+    require("duration" in container, "Source has no measurable duration")
+    duration = float(container["duration"])
+    require(math.isfinite(duration) and duration > 0, "Invalid source duration")
+    origin = float(container.get("start_time", 0))
+    tracks = [dict(track=i, stream=s["index"], default=bool(s.get("disposition", {}).get("default")),
+                   start=round(float(s.get("start_time",origin))-origin,6),
+                   duration=float(s.get("duration",duration)), language=s.get("tags",{}).get("language"))
+              for i,s in enumerate(audio)]
+    return dict(duration=duration, width=video["width"], height=video["height"],
+                fps=video.get("avg_frame_rate"), origin=origin,
+                video_start=round(float(video.get("start_time",origin))-origin,6),
                 rotation=next((x["rotation"] for x in video.get("side_data_list", [])
                                if "rotation" in x), 0),
-                audio_seconds=float(audio.get("duration", meta["format"]["duration"])) if audio else 0.,
-                video_seconds=float(video.get("duration", meta["format"]["duration"])))
+                audio_tracks=tracks, audio_seconds=tracks[0]["duration"] if tracks else 0.,
+                video_seconds=float(video.get("duration",duration)))
 
 
-def extract(path, wav):
+# FFmpeg rebases input timestamps to the container origin. Keep that offset
+# exactly once: fill late audio with silence, late video with its first frame.
+AUDIO_CLOCK = f"aresample={SR}:async=1:first_pts=0"
+SILENCE_DB = -85.0
+
+
+def peak_db(source, track=0, voice_script=None):
+    """Measure decoded samples, including the actual retained voice before SFX."""
+    require(type(track) is int and track >= 0, "Invalid --audio-track")
+    args = (["-/filter_complex", str(voice_script), "-map", "[meter]"] if voice_script else
+            ["-map", f"0:a:{track}", "-af", "volumedetect"])
+    log = run(["ffmpeg","-v","info","-nostats","-nostdin","-i",str(source),*args,
+               "-vn","-f","null","-"]).stderr
+    match = re.search(rb"max_volume:\s*(-?[\d.]+)\s*dB",log)
+    require(match, "اندازه‌گیری صدای مسیر انتخابی ممکن نشد.")
+    return float(match[1])
+
+
+def choose_audio(source, info, requested=None):
+    tracks = info["audio_tracks"]
+    require(tracks, "فایل مسیر صدا ندارد.")
+    require(requested is None or type(requested) is int and 0 <= requested < len(tracks),
+            f"--audio-track باید عدد صحیح از ۰ تا {len(tracks)-1} باشد.")
+    measured = [{**s, "peak_db":peak_db(source,s["track"])} for s in tracks
+                if requested is None or s["track"] == requested]
+    audible = [s for s in measured if s["peak_db"] > SILENCE_DB]
+    defaults = [s for s in audible if s["default"]]
+    if requested is not None:
+        chosen, reason = measured[0], "explicit"
+    elif len(defaults)==1:
+        chosen, reason = defaults[0], "audible default"
+    elif len(audible)==1:
+        chosen, reason = audible[0], "only audible track"
+    elif not audible and len(tracks)==1:
+        chosen, reason = measured[0], "silent"
+    else:
+        raise ValueError("انتخاب مسیر صدا مبهم است. با --audio-track مسیر گفتار را مشخص کنید (از ۰).")
+    return dict(chosen, reason=reason, candidates=measured)
+
+
+def extract(path, wav, track=0):
+    require(type(track) is int and track >= 0, "Invalid --audio-track")
+    clock = AUDIO_CLOCK+",aresample=16000,aformat=channel_layouts=mono,silencedetect=n=-36dB:d=0.45"
     log = run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path),
-               "-map", "0:a:0", "-af", "silencedetect=n=-36dB:d=0.45",
+               "-map", f"0:a:{track}", "-af", clock,
                "-ac", "1", "-ar", "16000", str(wav)]).stderr.decode("utf8", "replace")
     starts = re.findall(r"silence_start: (-?[\d.]+)", log)
     ends = re.findall(r"silence_end: (-?[\d.]+)", log)
@@ -104,7 +155,7 @@ def reference_profile(source, duration):
         if .25 < t < duration-.25 and (not cuts or t-cuts[-1] >= .45):
             cuts.append(t)
     raw = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
-               "-vf",f"fps=12/{duration},scale=64:64:flags=area","-frames:v","12",
+               "-vf",f"fps=12/{duration}:start_time=0,scale=64:64:flags=area","-frames:v","12",
                "-pix_fmt","rgb24","-f","rawvideo","-"]).stdout
     require(raw and len(raw)%(64*64*3)==0, "Incomplete reference colors")
     votes = Counter()
@@ -151,7 +202,7 @@ def analyze_reference(source, duration=None):
     count = min(360, max(2, round(duration*5)))
     hz = count/duration
     pixels = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
-                  "-vf",f"fps={count}/{duration},scale=64:36:flags=area,format=gray",
+                  "-vf",f"fps={count}/{duration}:start_time=0,scale=64:36:flags=area,format=gray",
                   "-frames:v",str(count),"-f","rawvideo","-"]).stdout
     profile = enrich(basic, duration, pixels, hz)
     profile["sha256"] = file_id(source)
@@ -169,7 +220,7 @@ def inspect_video(source, directory):
     info.update(analyze_reference(source, duration))
     # One centred sample per twelfth. All timestamps refer to the uncut source.
     run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-an","-vf",
-         f"fps=12/{duration},scale=256:320:force_original_aspect_ratio=decrease,"
+         f"fps=12/{duration}:start_time=0,scale=256:320:force_original_aspect_ratio=decrease,"
          "pad=256:320:(ow-iw)/2:(oh-ih)/2,tile=4x3:padding=4:margin=4",
          "-frames:v","1",str(directory/"shots.jpg")])
     require((directory/"shots.jpg").is_file(), "No contact sheet produced")
@@ -314,12 +365,47 @@ def subject_filters(graph, plan, width, height):
     return base, 4
 
 
+def voice_filters(keeps, track):
+    """One graph for the retained voice meter and the mix, on the same sample grid."""
+    require(type(track) is int and track >= 0, "Invalid audio.track")
+    graph = []
+    per = SR // FPS
+    for i, span in enumerate(keeps):
+        a, b = span["first"]*per, span["stop"]*per
+        length = (b-a)/SR
+        fades = (",afade=t=in:d=0.005" if i else "")
+        if i+1 < len(keeps):
+            fades += f",afade=t=out:st={length-.005:.6f}:d=0.005"
+        graph.append(f"[0:a:{track}]{AUDIO_CLOCK},apad=whole_len={b},"
+                     f"atrim=start_sample={a}:end_sample={b},asetpts=PTS-STARTPTS{fades}[cut{i}]")
+    labels = "".join(f"[cut{i}]" for i in range(len(keeps)))
+    graph.append(f"{labels}concat=n={len(keeps)}:v=0:a=1[voice]")
+    return graph
+
+
+def check_voice(source, plan, work):
+    if "audio" not in plan:
+        plan["audio"] = choose_audio(source, probe(source))
+    track = plan["audio"]["track"]
+    graph = voice_filters(plan["keeps"], track)
+    meter = work / "voice-meter.txt"
+    meter.write_text(";\n".join(graph+["[voice]volumedetect[meter]"]), encoding="utf8")
+    peak = peak_db(source, track, meter)
+    plan["audio"]["retained_peak_db"] = peak
+    if peak <= SILENCE_DB:
+        require(plan.get("allow_silent") is True,
+                "سکوت کامل در صدای باقی‌مانده. مسیر صدا و برش‌ها را بررسی کنید. برای سکوت عمدی --allow-silent بدهید.")
+        plan["warnings"].append("سکوت در صدای اصلی با درخواست صریح پذیرفته شد.")
+    return graph
+
+
 def render(source, folder, plan, work, width, out, portrait_model=None):
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
     keeps = plan["keeps"]
+    voice = check_voice(source, plan, work)
     select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
-    timing = (f"fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
+    timing = (f"fps={FPS}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={keeps[-1]['stop']},"
               f"select='{select}',setpts=N/({FPS}*TB),setsar=1")
     focus = crop_focus(plan)
     crop = (f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
@@ -342,16 +428,7 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     # window remains available at exactly the same instant, even after cuts.
     split = (f",split={len(boards)+1}"+"".join(f"[detail{i}]" for i in boards)) if boards else ""
     graph = [f"[0:V:0]{timing}{split}[v]"]
-    for i, span in enumerate(keeps):
-        a, b = span["first"]*per, span["stop"]*per
-        length = (b-a)/SR
-        fades = (",afade=t=in:d=0.005" if i else "")
-        if i+1 < len(keeps):
-            fades += f",afade=t=out:st={length-.005:.6f}:d=0.005"
-        graph.append(f"[0:a:0]aresample={SR}:async=1:first_pts=0,apad=whole_len={b},"
-                     f"atrim=start_sample={a}:end_sample={b},asetpts=PTS-STARTPTS{fades}[cut{i}]")
-    labels = "".join(f"[cut{i}]" for i in range(len(keeps)))
-    graph.append(f"{labels}concat=n={len(keeps)}:v=0:a=1[voice]")
+    graph.extend(voice)
     if plan.get("fit") == "contain":
         graph.extend(["[v]split[wall][person]",
                       f"[wall]scale={width}:{height}:force_original_aspect_ratio=increase,"
@@ -413,6 +490,9 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     if plan.get("phone_review"):
         phone_sheet(plan, work, out)
     info = probe(out)
+    info["output_peak_db"] = peak_db(out)
+    require(info["output_peak_db"] > SILENCE_DB or plan["audio"]["retained_peak_db"] <= SILENCE_DB,
+            "سکوت در خروجی نهایی با وجود صدای اصلی. خروجی تحویل نشد.")
     require((info["width"], info["height"]) == (width, height), "Unexpected output dimensions")
     require(max(abs(info[k]-seconds) for k in ("video_seconds", "audio_seconds")) <= 1/FPS+.001,
             "Stream duration mismatch")

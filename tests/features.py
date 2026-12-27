@@ -53,7 +53,7 @@ def subject_probe(root):
     source = root/"pattern.mp4"
     subprocess.run(["ffmpeg","-v","error","-nostdin","-f","lavfi","-i",
                     "color=c=0xd15349:s=360x640:r=30:d=3,drawbox=x=36:y=0:w=14:h=640:c=white:t=fill",
-                    "-f","lavfi","-i","anullsrc=r=48000:cl=mono:d=3",
+                    "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=3",
                     "-map","0:v","-map","1:a","-c:v","libx264","-c:a","aac",source],
                    check=True,timeout=45)
     effects = ("blur","mono","dim","solid","outline","glow")

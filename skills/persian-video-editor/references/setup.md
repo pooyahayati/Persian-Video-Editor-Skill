@@ -11,6 +11,21 @@ python -B scripts/pve.py doctor
 
 The included font is local. The renderer launches its own headless browser profile and works offline. Rendering without vision and planning from --words without face detection use Python's standard library. The output is 30 fps portrait. The width flag accepts 360, 540, 720 or 1080 pixels. Small frames speed preview work.
 
+## Audio selection and migration
+
+The clock begins at the container origin. Preserve leading silence and the first video frame when stream starts differ. Use this same time axis for external word or dialogue files. Do not shift them a second time.
+
+```sh
+python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --audio-track 1
+python -B scripts/pve.py render "lesson" --phone
+```
+
+Here, 1 means the second audio track (FFmpeg `0:a:1`). The zero-based choice is saved in `edit.json` with its stream index, timing, reason and levels. With no override, prefer one audible default, then the only audible track. Ambiguous choices stop planning. Check the actual language and speaker. Energy alone cannot distinguish narration from background noise. To switch tracks, replan and verify the word times.
+
+A voice peak at or below -85 dBFS counts as silence. A silent track with external words can be planned with a warning. A silent retained voice stops render or edit before mixing, even if effects would make the file audible. Use `--allow-silent` only on a render or edit deliberately intended to lack narration. This produces a warning. The delivered stream is measured separately. See `checks.json` for track selection, retained peak, output peak and warnings.
+
+Old projects retain their original file. Replan legacy model or aligned timings when the chosen stream or its starting offset invalidates the original timing basis. Restore a backup before using an older engine. Recheck unmarked number cards using [the numeric review rules](editing.md#cut-and-caption-decisions).
+
 ## Optional speech input
 
 Use an isolated Python environment outside the skill, such as a Python 3.12 virtual environment. Activate it before running these commands. Model download requires network and local disk, but processing does not require a transcription API key. Honor offline and cost constraints. Reuse an existing CTranslate2 multilingual Whisper directory first. Never choose an English-only model for Persian.

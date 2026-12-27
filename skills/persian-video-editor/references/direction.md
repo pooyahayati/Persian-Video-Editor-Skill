@@ -16,7 +16,7 @@ A word list requires the original duration. A complete project retains its sourc
 
 The `direction` list contains original IDs, edited anchor time, excerpt, intent, status and reason. A `selected` proposal is already in `events`. A `suggested` one is available for inspection. A `review` entry needs judgment and a `hold` leaves the shot free. Numeric change charts require two explicit matching units, e.g. «از ۱۰ ساعت به ۲ ساعت». They remain for review. Do not turn a correction or a question into an asserted fact. Check digits against the recording even after transcription review.
 
-The engine uses contextual Persian patterns and a bounded cue budget. It does not call an external language model. Rerunning direction replaces cues tagged `origin: director`; remove that field to lock an edited cue as manual. Existing untagged events take precedence. Review the candidate before using it as the project root's `edit.json`. Keep the prior file for rollback.
+The engine uses contextual Persian patterns and a bounded cue budget. It does not call an external language model. Explicit redirection can select new automatic cues. Rendering refreshes selected automatic cues with changed evidence, including older director cues without a fingerprint. Source IDs, merged captions, corrected text, cut boundaries and subsequent corrections determine the current evidence. Deleting a cue does not request another cue. For a manual lock set `"origin":"manual"` and remove the generated `basis`. Existing untagged nonnumeric events take precedence. For numeric approval follow [the event rules](editing.md#cut-and-caption-decisions). Review the candidate before using it as the project root's `edit.json`. Keep the prior file for rollback.
 
 ## Visual matches
 

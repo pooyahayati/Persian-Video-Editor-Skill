@@ -9,10 +9,11 @@ import sys
 import tempfile
 import uuid
 
-from direction import direct_project
+from direction import direct_project, legacy_cues, resolve_project
 from editorial import direct
 from looks import BOOK, MOTIONS, checked_profile, color, resolve
-from media import HERE, analyze_reference, extract, file_id, inspect_video, probe, recognize, render, run
+from media import (HERE, SILENCE_DB, analyze_reference, choose_audio, extract, file_id,
+                   inspect_video, probe, recognize, render, run)
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
 from timeline import FPS, STYLES, SUBJECT_FX, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
@@ -40,9 +41,14 @@ def prepare(args):
     look = resolve(args.style, profile, args.motion, args.accent)
     style = look["style"]
     info = probe(source)
+    audio = choose_audio(source, info, args.audio_track)
+    info["audio_seconds"] = audio["duration"]
+    if audio["peak_db"] <= SILENCE_DB:
+        require(args.words, "سکوت در مسیر انتخابی. پیش از رونویسی --audio-track را بررسی کنید.")
+        print("هشدار: سکوت در صدای ورودی. خروجی عادی متوقف خواهد شد.", file=sys.stderr)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "audio.wav"
-        silence = extract(source, wav)
+        silence = extract(source, wav, audio["track"])
         if args.words:
             raw = read(args.words)
             phrases = raw.get("phrases") if isinstance(raw, dict) else None
@@ -63,22 +69,23 @@ def prepare(args):
     tracking = framing.pop("tracking", [])
     fit = framing.get("fit", "contain" if info["width"]/info["height"] > .72 else "crop")
     lower = fit == "crop" and framing.get("face_bounds", [0,0,0,1])[3] <= .51
-    beats, ideas, contexts = direct(words, cuts, info["duration"], events, profile.get("cue_spacing", BOOK[style]["spacing"]))
-    for event in events.copy():
-        roles = contexts[event["anchor"]]["roles"]
-        if event["kind"] == "stat" and any(role in roles for role in ("contrast", "question", "qualification")):
-            flags.append(dict(reason="verify number in context", anchor=event["anchor"], proposal=event))
-            events.remove(event)
-    if args.auto_cues and origin != "model" and style != "minimal":
-        events.extend(x["proposal"] for x in ideas if not x["needs_review"])
-    data = dict(schema=1, source={**info, "path": str(source), "sha256": file_id(source)},
+    # Supplied timestamps and checked wording are not approval of a visual claim.
+    # Raw recognition candidates have already been moved into speech_review.
+    flags.extend(dict(reason="verify number, unit and context", anchor=e["anchor"], proposal=e)
+                 for e in events)
+    events = []
+    beats, ideas, _ = direct(words, cuts, info["duration"], events,
+                             profile.get("cue_spacing", BOOK[style]["spacing"]))
+    data = dict(schema=1, audio=audio, source={**info, "path": str(source), "sha256": file_id(source)},
                 **look, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing, tracking=tracking,
                 caption_position="bottom", layout=args.layout or ("lower" if lower else "classic"),
                 reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
                 timing_adjustments=updates, review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
     if args.director:
-        # Legacy numeric suggestions are not manual decisions on a new plan.
-        data = direct_project(dict(data, events=[], ideas=[]), args.director)
+        data = direct_project(dict(data, ideas=[]), args.director)
+    elif args.auto_cues:
+        data = legacy_cues(data)
+        ideas = data["ideas"]
     compile_plan(data)
     if args.follow:
         print("Follow:", framing["follow_status"])
@@ -165,20 +172,37 @@ v.ontimeupdate=()=>buttons.forEach(b=>b.classList.toggle("active",
 def export(args):
     root = args.project.resolve(strict=True)
     data = read(root/"edit.json")
+    if args.command == "render" and args.style:
+        data.update(resolve(args.style, data.get("reference", {})))
+    data, plan = resolve_project(data)
     source = Path(data["source"]["path"]).resolve(strict=True)
     require(source.is_file() and file_id(source) == data["source"]["sha256"],
             "Source changed. Start a new project with fresh timings.")
-    require(data["source"]["duration"] == probe(source)["duration"],
+    info = probe(source)
+    require(data["source"]["duration"] == info["duration"],
             "Source duration was modified; restore original edit metadata")
-    if args.command == "render" and args.style:
-        data.update(resolve(args.style, data.get("reference", {})))
-    plan = compile_plan(data)
     if args.preview is not None:
         plan = preview(plan, args.preview)
     plan["focus_x"] = data.get("focus_x", .5)
     plan["fit"] = data.get("fit", "crop")
     require(plan["fit"] in ("contain","crop") and number(plan["focus_x"])
             and 0 <= plan["focus_x"] <= 1, "Bad fit or focus_x")
+    saved = data.get("audio")
+    if saved is not None:
+        require(isinstance(saved,dict) and type(saved.get("track")) is int,
+                "مقدار audio.track در پروژه نامعتبر است.")
+        audio = choose_audio(source, info, saved["track"])
+        require(saved.get("stream") == audio["stream"], "مسیر صدای پروژه تغییر کرده است. برنامه را از نو بسازید.")
+        audio["reason"] = saved.get("reason", "saved")
+        audio["candidates"] = saved.get("candidates", audio["candidates"])
+    else:
+        audio = choose_audio(source, info)
+        if data.get("transcript_source") in ("aligned","model","reviewed"):
+            require(audio["track"] == 0 and abs(audio["start"]) <= 1/FPS,
+                    "زمان‌بندی گفتار پروژهٔ قدیمی باید با مسیر صدا و مبدأ جدید دوباره محاسبه شود.")
+    data["audio"] = audio
+    plan["audio"] = dict(audio)
+    plan["allow_silent"] = args.allow_silent
     plan["phone_review"] = args.phone
     plan["cutout"] = args.cutout
     if args.cutout or args.subject_effect:
@@ -198,7 +222,7 @@ def export(args):
         info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
-        write(pack/"checks.json", dict(media=info, warnings=plan["warnings"], phone=plan.get("phone"),
+        write(pack/"checks.json", dict(media=info, audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
                                        source_review=data.get("review", []),
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
         (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
@@ -263,6 +287,7 @@ def main():
             mode = sub.add_mutually_exclusive_group(required=True)
             mode.add_argument("--model", type=Path, help="Local multilingual faster-whisper directory")
             mode.add_argument("--words", type=Path, help="Timed transcript JSON")
+            sub.add_argument("--audio-track", type=int, help="Zero-based audio track (0:a:N) for both recognition and rendering")
             sub.add_argument("--dialogue", type=Path, help="Reviewed speech windows to align with --model")
             source_style = sub.add_mutually_exclusive_group()
             source_style.add_argument("--reference", type=Path, help="Measure local reference")
@@ -278,6 +303,7 @@ def main():
         sub.add_argument("project", type=Path)
         sub.add_argument("--style", choices=(*STYLES,"match"), default=None if action=="render" else STYLES[0])
         if action != "plan":
+            sub.add_argument("--allow-silent", action="store_true", help="Allow intentionally silent voice with a warning")
             sub.add_argument("--phone", action="store_true", help="Save 360px caption checks and frame sheet")
             sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for subject separation")
             sub.add_argument("--cutout", action="store_true", help="Export the clean subject as an alpha MOV")

@@ -58,6 +58,7 @@ class Timing(unittest.TestCase):
 
     def test_retime_and_restore(self):
         p = fixture()
+        p["events"][0].update(origin="manual", verified=True, title="ساعت")
         p["cuts"] = [dict(start=1.1, end=3.1)]
         plan = compile_plan(p)
         self.assertEqual(plan["events"][0]["start"], 1.2)

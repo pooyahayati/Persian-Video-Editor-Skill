@@ -1,10 +1,12 @@
 """Persian semantic shot selection. Deterministic, source-linked, and usable without media."""
 from pathlib import PurePosixPath, PureWindowsPath
+import hashlib
+import json
 import re
 
-from editorial import RULES, describe, passages
+from editorial import RULES, describe, direct, passages
 from looks import BOOK
-from timeline import FPS, UNITS, compile_plan, norm, number, require, validate_event
+from timeline import FPS, UNITS, build_timeline, norm, number, require, validate_event, validate_events
 
 
 ORDINALS = ("اول", "دوم", "سوم", "چهارم", "پنجم", "ششم", "هفتم", "هشتم", "نهم", "دهم")
@@ -103,30 +105,130 @@ def select(part, visuals):
     return "speaker", 0, None, "no supported visual evidence"
 
 
+def effective_parts(plan):
+    """Use display text but retain every original ID, including merged captions."""
+    words = [dict(id=w["ids"][0], last=w["ids"][-1], ids=w["ids"], text=w["text"],
+                  group=w["segment"], start=w["start"], end=w["end"])
+             for line in plan["captions"] for w in line["words"]]
+    return list(passages(words))
+
+
+def evidence(part, following, plan, data):
+    """Only dependencies relevant to this passage, its stopping point and a reversal."""
+    span = plan["keeps"][part[0]["group"]]
+    stop = (span["dest"]+span["stop"]-span["first"])/FPS
+    if following:
+        stop = min(stop, following[0]["start"])
+    reversal = any(norm(w["text"]) in CORRECTION | {"نه","اما"} for w in following[:2])
+    inputs = [part,stop,reversal,data.get("transcript_source"),data.get("visuals",[])]
+    fingerprint = hashlib.sha256(json.dumps(inputs,sort_keys=True,ensure_ascii=False,
+                                            allow_nan=False).encode("utf8")).hexdigest()
+    return fingerprint, stop, reversal
+
+
+def approved_claim(event, part):
+    if event.get("origin") != "manual" or event.get("verified") is not True:
+        return False
+    if event["kind"] == "chart":
+        # A hand-authored comparison may use an independently checked dataset.
+        return True
+    # Compare signed numbers, preserving decimal separators. Never accept a
+    # changed caption value, a different unit or a unit across an edit boundary.
+    i = next(i for i,w in enumerate(part) if event["anchor"] in w["ids"])
+    tokens = " ".join(w["text"] for w in part[i:i+2]).split()
+    return (len(tokens) >= 2 and numeric(tokens[0]) == event["value"]
+            and norm(tokens[1]) == norm(event.get("title","")) in UNITS)
+
+
+def reviewed_base(data):
+    """Do not edit the caller's project. Keep unproven claims as review proposals."""
+    clean = build_timeline(dict(data, events=[]))
+    validate_events(data.get("events"), data["words"])
+    parts = effective_parts(clean)
+    by_id = {wid:part for part in parts for w in part for wid in w["ids"]}
+    changed = {wid for row in data.get("corrections",[]) for wid in row["ids"]}
+    affected = {w["id"] for part in passages(clean["words"])
+                if any(w["id"] in changed for w in part) for w in part}
+    manual, automatic, warnings = [], [], []
+    review = list(data.get("review",[]))
+    old_ideas = [idea.get("proposal") for idea in data.get("ideas",[]) if not idea.get("needs_review")]
+    for event in data["events"]:
+        anchor = event["anchor"]
+        part = by_id.get(anchor)
+        if part is None:
+            if event.get("origin") in ("director","auto-cues"):
+                warnings.append(f"رویداد واژهٔ {anchor} به علت برش کنار گذاشته شد.")
+            else:
+                # A cut is reversible. Keep dormant manual choices with the original ID.
+                manual.append(event)
+            continue
+        if event["kind"] in ("stat","chart"):
+            if not approved_claim(event, part):
+                entry = dict(anchor=anchor, reason="verify number, unit and context", proposal=event)
+                if entry not in review:
+                    review.append(entry)
+                warnings.append(f"کارت عددی {anchor} برای بازبینی کنار گذاشته شد.")
+                continue
+        if (event.get("origin") is None and event["kind"]=="illustration"
+                and event in old_ideas and anchor in affected):
+            # An old untagged, exact idea match could also have been hand-picked.
+            # With changed evidence keep the choice visible for review, never guess.
+            entry = dict(anchor=anchor, reason="recheck legacy illustration", proposal=event)
+            if entry not in review:
+                review.append(entry)
+            warnings.append(f"تصویر پیشنهادی قدیمی {anchor} را پس از تغییر طرح بررسی کنید.")
+            continue
+        if event.get("origin") in ("director","auto-cues"):
+            automatic.append(event)
+            continue
+        if anchor in affected:
+            warnings.append(f"رویداد دستی {anchor} را با متن اصلاح‌شده تطبیق دهید.")
+            entry = dict(anchor=anchor, reason="check manual cue after caption change")
+            if entry not in review:
+                review.append(entry)
+        manual.append(event)
+    return dict(data,events=manual,review=review), automatic, warnings
+
+
 def direct_project(data, mode, spacing=None):
-    """Rebuild only director-authored cues. Manual decisions always have priority."""
+    """An explicit redraft selects new cues. Export only refreshes existing choices."""
+    base, _, _ = reviewed_base(data)
+    return _direct(base,mode,spacing)
+
+
+def _direct(base, mode, spacing=None, refresh=None):
+    data = base
     require(mode in ("suggest", "auto"), "Unknown direction mode")
     style = BOOK[data["style"]]
     spacing = data.get("reference", {}).get("cue_spacing", style["spacing"]) if spacing is None else spacing
     require(number(spacing) and 1 <= spacing <= 30, "Invalid cue spacing")
-    manual = [event for event in data["events"] if event.get("origin") != "director"]
-    base = dict(data, events=manual)
-    plan = compile_plan(base)
+    manual = base["events"]
+    plan = build_timeline(base)
     visuals = catalog(data.get("visuals", []))
-    # Caption corrections may join multiple tokens. Keep the original word span.
-    words = [dict(id=w["ids"][0], last=w["ids"][-1], text=w["text"], group=w["segment"],
-                  start=w["start"], end=w["end"]) for line in plan["captions"] for w in line["words"]]
-    parts = list(passages(words))
+    parts = effective_parts(plan)
     existing = [(e["start"],e["end"]) for e in plan["events"] if e["kind"] != "subject"]
     last_time, last_sound, last_keys = -60., -60., {}
-    accepted, decisions = [], []
+    accepted, decisions, beats = [], [], []
     for index, part in enumerate(parts):
+        following = parts[index+1] if index+1<len(parts) else []
+        basis, stop, reversal = evidence(part,following,plan,data)
+        previous = None
+        if refresh is not None:
+            previous = next((refresh[wid] for w in part for wid in w["ids"] if wid in refresh),None)
         beat = describe(part)
+        beats.append(beat)
         keys = [norm(w["text"]) for w in part]
-        intent, offset, cue, caution = select(part, visuals)
+        # A matching source fingerprint keeps the exact previously selected cue.
+        unchanged = previous and previous.get("basis")==basis
+        if unchanged:
+            offset = next(i for i,w in enumerate(part) if previous["anchor"] in w["ids"])
+            cue, caution = previous, None
+            intent = previous.get("intent","explanation")
+        else:
+            intent, offset, cue, caution = select(part, visuals)
         t = part[offset]["start"]
         record = dict(first=part[0]["id"], last=part[-1]["last"], excerpt=beat["excerpt"],
-                      roles=beat["roles"], intent=intent, at=t)
+                      roles=beat["roles"], intent=intent, at=t, basis=basis)
         decisions.append(record)
         if cue is None:
             record.update(status="hold", reason=caution)
@@ -144,18 +246,14 @@ def direct_project(data, mode, spacing=None):
                 any(any(c.isdigit() for c in k) and j != offset+1 for j,k in enumerate(keys))
                 or any(k in UNITS for k in keys)):
             reasons.append("verify quantities and units")
-        if index+1 < len(parts) and parts[index+1][0]["group"] == part[-1]["group"]:
-            following = parts[index+1]
-            if any(norm(w["text"]) in CORRECTION | {"نه","اما"} for w in following[:2]):
-                reasons.append("possible correction in next passage")
-        if data["style"] == "minimal":
+        if reversal:
+            reasons.append("possible correction in next passage")
+        if data["style"] == "minimal" and refresh is None:
             reasons.append("minimal style")
         # A cue never survives a cut or runs into the next thought.
-        boundary = plan["keeps"][part[0]["group"]]
-        stop = (boundary["dest"]+boundary["stop"]-boundary["first"])/FPS
-        if index+1 < len(parts):
-            stop = min(stop, parts[index+1][0]["start"])
         duration = min(2.8 if cue["kind"] in ("chart","board","focus","inset") else 2.1, stop-t)
+        if unchanged:
+            duration = previous.get("duration",1.6)
         if duration < .85 or any(t < b+.25 and t+duration+.25 > a for a,b in existing):
             record.update(status="hold", reason="insufficient time or manual cue")
             continue
@@ -163,13 +261,16 @@ def direct_project(data, mode, spacing=None):
         if t-last_time < spacing or t-last_keys.get(key,-60.) < 9:
             record.update(status="hold", reason="spacing or repetition")
             continue
-        event = dict(cue, anchor=part[offset]["id"], duration=round(duration,6), origin="director")
-        if t-last_sound < style["sound_gap"]:
+        event = previous if unchanged else dict(cue, anchor=part[offset]["id"], duration=round(duration,6),
+                                                origin="director", basis=basis, intent=intent)
+        if not unchanged and t-last_sound < style["sound_gap"]:
             event.pop("sound", None)
         validate_event(event)
         record["proposal"] = event
         if reasons:
             record.update(status="review", reason=", ".join(reasons))
+        elif refresh is not None and not previous:
+            record.update(status="hold", reason="no selected cue to refresh")
         else:
             record.update(status="selected" if mode == "auto" else "suggested",
                           reason="matched "+intent)
@@ -178,6 +279,50 @@ def direct_project(data, mode, spacing=None):
                 last_sound = t
             if mode == "auto":
                 accepted.append(event)
-    result = dict(base, direction=decisions, director=mode, events=manual+accepted)
-    compile_plan(result)
+    result = dict(base, beats=beats, ideas=[], direction=decisions, director=mode, events=manual+accepted)
+    build_timeline(result)
     return result
+
+
+def legacy_cues(data, refresh=None):
+    """Re-evaluate optional --auto-cues against edited captions, not the raw text."""
+    plan = build_timeline(data)
+    parts = effective_parts(plan)
+    by_id = {w["id"]:w for w in data["words"]}
+    words = [dict(id=w["id"], text=w["text"], start=by_id[w["id"]]["start"],
+                  end=by_id[w["last"]]["end"]) for part in parts for w in part]
+    spacing = data.get("reference",{}).get("cue_spacing",BOOK[data["style"]]["spacing"])
+    beats, ideas, _ = direct(words,data["cuts"],data["source"]["duration"],data["events"],spacing)
+    anchors = {w["id"]:(index,part) for index,part in enumerate(parts) for w in part}
+    selected = []
+    for idea in ideas:
+        cue = idea["proposal"]
+        index, part = anchors[cue["anchor"]]
+        following = parts[index+1] if index+1<len(parts) else []
+        basis, stop, reversal = evidence(part,following,plan,data)
+        time = next(w["start"] for w in part if w["id"]==cue["anchor"])
+        cue.update(origin="auto-cues",basis=basis,duration=min(cue["duration"],round(stop-time,6)))
+        if (reversal or cue["duration"]<.85 or data.get("transcript_source") not in
+                ("supplied","aligned","reviewed") or data["style"]=="minimal"
+                or any(norm(w["text"]) in RISK | CORRECTION for w in part)):
+            idea["needs_review"] = True
+        if not idea["needs_review"] and (refresh is None or cue["anchor"] in refresh):
+            saved = (refresh or {}).get(cue["anchor"])
+            selected.append(saved if saved and saved.get("basis")==basis else cue)
+    return dict(data, beats=beats, ideas=ideas, events=data["events"]+selected)
+
+
+def resolve_project(data):
+    """Compile a fresh, export-only snapshot, preserving explicit deletions and locks."""
+    result, automatic, warnings = reviewed_base(data)
+    legacy = {e["anchor"]:e for e in automatic if e["origin"]=="auto-cues"}
+    director = {e["anchor"]:e for e in automatic if e["origin"]=="director"}
+    if legacy or (not director and not data.get("director") and
+                  ("ideas" in data or "beats" in data) and (data.get("corrections") or data["cuts"])):
+        result = legacy_cues(result, legacy)
+    if director or data.get("director") in ("suggest","auto"):
+        result = _direct(result,data.get("director","auto"),refresh=director)
+    plan = build_timeline(result)
+    plan["warnings"].extend(warnings)
+    plan["review"] = result["review"]
+    return result, plan

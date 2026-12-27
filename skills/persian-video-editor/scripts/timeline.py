@@ -91,7 +91,7 @@ def suggest(words, silences, style):
             continue
         if starts[w["id"]] - last < 1.7:
             continue
-        events.append(dict(kind="stat", anchor=w["id"], title=unit,
+        events.append(dict(kind="stat", origin="suggestion", anchor=w["id"], title=unit,
                            value=float(val), duration=1.5, sound="pop"))
         last = starts[w["id"]]
     return cuts, flags, events
@@ -121,32 +121,41 @@ def speech_review(raw, words, events):
 
 
 def keep_map(cuts, words, duration):
+    require(number(duration) and duration > 0, "source.duration باید عدد مثبت و متناهی باشد.")
+    require(isinstance(cuts, list), "cuts باید فهرست برش‌ها باشد.")
+    require(isinstance(words, list) and words, "words باید فهرست واژه‌های زمان‌دار باشد.")
     end = math.ceil(duration * FPS - 1e-6)
     require(end > 0, "Recording shorter than one frame")
     intervals = []
-    for cut in cuts:
-        if not cut.get("enabled", True):
-            continue
-        a, b = cut["start"], cut["end"]
-        require(number(a) and number(b) and 0 <= a < b <= duration, "Cut outside source")
+    for index, cut in enumerate(cuts):
+        field = f"cuts[{index}]"
+        require(isinstance(cut, dict), f"{field} باید یک شیء باشد.")
+        enabled = cut.get("enabled", True)
+        require(type(enabled) is bool, f"{field}.enabled باید مقدار منطقی true یا false باشد.")
+        a, b = cut.get("start"), cut.get("end")
+        require(number(a) and 0 <= a < duration, f"{field}.start بیرون بازه یا نامعتبر است.")
+        require(number(b) and a < b <= duration, f"{field}.end باید پس از شروع و در محدودهٔ منبع باشد.")
         start, stop = round(a * FPS), end if b == duration else round(b * FPS)
-        require(start < stop, "Cut shorter than a frame")
-        intervals.append((start, stop))
+        require(start < stop, f"{field} کوتاه‌تر از یک قاب است.")
+        if enabled:
+            intervals.append((start, stop))
     keep, cur, out = [], 0, 0
     for a, b in sorted(intervals) + [(end, end)]:
         if a > cur:
             keep.append(dict(first=cur, stop=a, dest=out))
             out += a - cur
         cur = max(cur, b)
-    require(keep, "Cuts remove the entire source")
+    require(keep, "cuts تمام فایل را حذف می‌کند.")
     mapped = []
     prev = 0
     ids = set()
-    for w in words:
-        a, b, wid = w["start"], w["end"], w["id"]
-        require(isinstance(wid, str) and wid and wid not in ids, "Invalid or duplicate word ID")
+    for i, w in enumerate(words):
+        require(isinstance(w,dict) and isinstance(w.get("text"),str) and w["text"].strip(),
+                f"words[{i}].text نامعتبر است.")
+        a, b, wid = w.get("start"), w.get("end"), w.get("id")
+        require(isinstance(wid, str) and wid.strip() and wid not in ids, f"words[{i}].id نامعتبر یا تکراری است.")
         require(number(a) and number(b) and prev - .001 <= a < b <= duration and a >= 0,
-                f"Bad word timing {wid}")
+                f"words[{i}] زمان واژهٔ {wid} نامعتبر است.")
         ids.add(wid)
         prev = b
         for k, seg in enumerate(keep):
@@ -154,12 +163,16 @@ def keep_map(cuts, words, duration):
             hi = duration if seg["stop"] == end else seg["stop"] / FPS
             if a >= hi or b <= lo:
                 continue
-            require(lo <= a and b <= hi, f"Cut crosses word {wid}; move it into a gap")
+            if not (lo <= a and b <= hi):
+                point = seg["first"] if a < lo else seg["stop"]
+                index = next(j for j, cut in enumerate(cuts) if cut.get("enabled",True)
+                             and point in (round(cut["start"]*FPS),round(cut["end"]*FPS)))
+                raise ValueError(f"cuts[{index}] از میان واژهٔ {wid} می‌گذرد. مرز برش را به مکث منتقل کنید.")
             shift = (seg["first"] - seg["dest"]) / FPS
             mapped.append(dict(id=wid, group=k, text=display(w["text"]),
                                start=round(a-shift, 6), end=round(min(out/FPS, b-shift), 6)))
             break
-    require(mapped, "No retained spoken words")
+    require(mapped, "cuts همهٔ واژه‌ها را حذف می‌کند.")
     return keep, mapped, out
 
 
@@ -316,24 +329,40 @@ def insert_box(project, label):
     return dict(y=y, w=w, h=h)
 
 
-def compile_plan(project):
+def validate_events(events, words):
+    require(isinstance(events, list), "events باید فهرست رویدادها باشد.")
+    ids = {w["id"] for w in words}
+    for i, event in enumerate(events):
+        field = f"events[{i}]"
+        require(isinstance(event,dict), f"{field} نامعتبر است.")
+        anchor = event.get("anchor")
+        require(isinstance(anchor,str) and anchor in ids,
+                f"{field}.anchor به واژهٔ شناخته‌شده اشاره نمی‌کند: {anchor}")
+        length = event.get("duration",1.6)
+        require(number(length) and length>0, f"{field}.duration باید مثبت باشد.")
+        if "verified" in event:
+            require(type(event["verified"]) is bool, f"{field}.verified باید مقدار منطقی باشد.")
+        validate_event(event)
+
+
+def build_timeline(project):
+    """Map a validated event list. Public callers use compile_plan for editorial review first."""
     source = project["source"]
     style = project["style"]
-    require(style in STYLES and project["schema"] == 1, "Unknown style or plan version")
+    require(style in STYLES and type(project.get("schema")) is int and project["schema"] == 1, "Unknown style or plan version")
     require(project.get("caption_position", "bottom") in ("top", "bottom"), "Bad caption position")
-    keeps, words, frames = keep_map(project["cuts"], project["words"], source["duration"])
+    keeps, words, frames = keep_map(project.get("cuts"), project.get("words"), source["duration"])
     tracking = camera_path(project.get("tracking", []), keeps, source["duration"])
     require(not tracking or project.get("fit", "crop") == "crop", "Clear tracking before using contain")
     mapped = {w["id"]: w for w in words}
     events, warnings = [], []
+    validate_events(project.get("events"), project["words"])
     for raw in project["events"]:
-        validate_event(raw)
         word = mapped.get(raw["anchor"])
         if not word:
-            warnings.append("Skipped event on missing word " + str(raw["anchor"]))
+            warnings.append(f"رویداد واژهٔ {raw['anchor']} به علت برش کنار گذاشته شد.")
             continue
         length = raw.get("duration", 1.6)
-        require(number(length) and length > 0, "Bad event duration")
         end = min(frames/FPS, word["start"] + length)
         require(end - word["start"] >= 1/FPS, "Event too short to render")
         events.append({**raw, "start": word["start"], "end": end})
@@ -365,7 +394,22 @@ def compile_plan(project):
                     "Backdrop needs crop framing and bottom captions")
             require(not any(z["kind"] == "zoom" and z["start"] < e["end"] and
                             z["end"] > e["start"] for z in events), "Backdrop crosses a zoom")
-    groups = captions(words, project.get("corrections", []), style)
+    # A fully removed correction becomes dormant. A partially removed merge
+    # cannot safely be attached to a subset of its original words.
+    corrections = project.get("corrections", [])
+    require(isinstance(corrections,list), "corrections باید فهرست اصلاحات باشد.")
+    applicable = []
+    original = {w["id"] for w in project["words"]}
+    for index, row in enumerate(corrections):
+        ids = row.get("ids") if isinstance(row,dict) else None
+        require(isinstance(ids,list) and ids and all(isinstance(s,str) and s in original for s in ids),
+                f"corrections[{index}].ids نامعتبر است.")
+        if not any(wid in mapped for wid in ids):
+            warnings.append(f"اصلاح متن {ids[0]} در بازهٔ حذف‌شده قرار دارد.")
+            continue
+        require(all(wid in mapped for wid in ids), f"corrections[{index}] از مرز برش می‌گذرد.")
+        applicable.append(row)
+    groups = captions(words, applicable, style)
     if project.get("phrases") is not None:
         groups = rephrase(groups, project["phrases"], project["words"])
     if layout == "lower" or project.get("phrases"):
@@ -376,6 +420,13 @@ def compile_plan(project):
     return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
                 position=project.get("caption_position", "bottom"), warnings=warnings,
                 captions=groups, tracking=tracking, layout=layout, motion=motion, accent=accent)
+
+
+def compile_plan(project):
+    # The director uses build_timeline to place events without recursively
+    # compiling a second set of editorial decisions.
+    from direction import resolve_project
+    return resolve_project(project)[1]
 
 
 def srt(groups):
