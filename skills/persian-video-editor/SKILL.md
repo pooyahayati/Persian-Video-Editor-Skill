@@ -1,8 +1,8 @@
 ---
 name: persian-video-editor
-description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, subject masks, reference styling, educational graphics, local inserts and timed sound effects. Use for تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
+description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, subject masks, reference styling, semantic direction, educational graphics, local inserts and timed sound effects. Use for تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Persian Video Editor
@@ -33,7 +33,9 @@ If the recognized words start or end inside clear pauses, try a separate plan wi
 
 ## Direct the edit
 
-Read [timeline fields and examples](references/editing.md) before changing the project. This is the editorial step. Read `beats` as a first pass over the sentences and `ideas` alongside their source excerpts. The rules miss paraphrases. Determine which claim the speaker endorses, which they dispute, and what the viewer should learn. Retain the speaker's own caveats. Use `--auto-cues` only with checked words or aligned lines. Inspect even automatically promoted ideas.
+Use [semantic direction](references/direction.md) to plan shots or redraft a project. No media is needed to run `direct`. If the request is about skill development, structure, or a plan, leave recordings alone. For automated editing use `--director auto` on a checked plan. For raw recognition use `--director suggest` and resolve open decisions before export. Read `direction` and its source excerpts. Keep the speaker visible where a graphic adds nothing. Interpret meaning beyond the local rule set and check the whole passage for reversals.
+
+Read [timeline fields and examples](references/editing.md) before changing the project. This is the editorial step. In the legacy workflow read `beats` as a first pass over the sentences and `ideas` alongside their source excerpts. The rules miss paraphrases. Determine which claim the speaker endorses, which they dispute, and what the viewer should learn. Retain the speaker's own caveats. Use `--auto-cues` only with checked words or aligned lines. Inspect even automatically promoted ideas.
 
 1. Review every item in `review` against the source audio. Promote a proposed number graphic to `events` only after verifying the number and unit. If unsure, omit the graphic and flag the caption for review. Resolve mistakes and abandoned takes from context. Avoid cutting inside words or breaths. Preserve deliberate pauses and emphasis such as «خیلی خیلی مهمه». If a later number corrects an earlier one, never present both as a comparison. Keep the original phrasing and word IDs, correct display spelling in `corrections`.
 2. Break the talk into ideas. For each, choose what will improve understanding: a short keyword, a labeled illustration, matched quantities, a comparison, a procedural step, a labeled screenshot with a focus ring, a live board detail from a fixed source region, a moving insert, a restrained punch-in, or an uninterrupted speaker shot. Use only supported events. Tie events to specific word IDs. Explain a derived quantity as an annotation, not spoken text. No invented footage, claims or statistics.

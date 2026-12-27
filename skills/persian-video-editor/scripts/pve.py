@@ -9,6 +9,7 @@ import sys
 import tempfile
 import uuid
 
+from direction import direct_project
 from editorial import direct
 from media import HERE, extract, file_id, inspect_video, probe, recognize, reference_profile, render, run
 from timing import compare, quiet_intervals, refine
@@ -31,6 +32,7 @@ def prepare(args):
     require(source.is_file(), "Expected an input video")
     require(not folder.exists(), "Use a new project directory. Reuse an existing one with render.")
     require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
+    require(not (args.auto_cues and args.director), "Choose --director or --auto-cues")
     require(not args.follow or args.face_model, "--follow requires --face-model")
     info = probe(source)
     with tempfile.TemporaryDirectory() as d:
@@ -75,14 +77,43 @@ def prepare(args):
                 motion=args.motion or profile.get("motion", "color"), accent=profile.get("accent"),
                 reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
                 timing_adjustments=updates, review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
+    if args.director:
+        # Legacy numeric suggestions are not manual decisions on a new plan.
+        data = direct_project(dict(data, events=[], ideas=[]), args.director)
     compile_plan(data)
     if args.follow:
         print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
     write(folder/"edit.json", data)
+    if args.director:
+        print(f"{folder/'edit.json'} | {len(words)} words, {len(data['events'])} selected cues")
+        return
     held = sum(x["needs_review"] for x in ideas)
     print(f"{folder/'edit.json'} | {len(words)} words, {len(cuts)} quiet gaps, "
           f"{len(flags)} transcript flags, {len(ideas)} cue ideas ({held} sensitive)")
+
+
+def direct_text(args):
+    """Plan a transcript or redraft a project. No media access or in-place writes."""
+    raw = read(args.input)
+    if isinstance(raw, dict) and "source" in raw:
+        data = raw
+    else:
+        require(number(args.duration) and args.duration > 0, "Provide --duration in seconds")
+        data = dict(schema=1, source=dict(duration=args.duration),
+                    words=transcript(raw, args.duration), style="educational", events=[], cuts=[],
+                    transcript_source="unverified")
+    if args.reviewed:
+        data["transcript_source"] = "reviewed"
+    if args.style:
+        data["style"] = args.style
+    if args.visuals:
+        data["visuals"] = read(args.visuals)
+    result = direct_project(data, args.mode)
+    if args.output:
+        write(args.output, result)
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
 def preview(plan, seconds):
@@ -190,6 +221,14 @@ def main():
     inspection = commands.add_parser("inspect", help="12 sample frames and scene timings")
     inspection.add_argument("video", type=Path)
     inspection.add_argument("directory", type=Path)
+    direction = commands.add_parser("direct", help="Direct timed text or an edit.json without opening media")
+    direction.add_argument("input", type=Path)
+    direction.add_argument("--duration", type=float)
+    direction.add_argument("--mode", choices=["suggest", "auto"], default="suggest")
+    direction.add_argument("--reviewed", action="store_true", help="Words have been checked against the speech")
+    direction.add_argument("--style", choices=STYLES)
+    direction.add_argument("--visuals", type=Path, help="Local visual match rules as JSON")
+    direction.add_argument("--output", type=Path, help="New destination JSON, never overwritten")
     timing = commands.add_parser("timing", help="Compare source boundaries to checked word marks")
     timing.add_argument("project", type=Path)
     timing.add_argument("--marks", type=Path, required=True)
@@ -206,6 +245,7 @@ def main():
             sub.add_argument("--snap-pauses", action="store_true", help="Trim word edges inside quiet pauses")
             sub.add_argument("--follow", action="store_true", help="Follow one moving speaker on wide footage")
             sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
+            sub.add_argument("--director", choices=["suggest","auto"], help="Contextual shot selection")
             sub.add_argument("--auto-cues", action="store_true", help="Apply unambiguous ideas on reviewed text")
             sub.add_argument("--layout", choices=["classic", "lower"])
             sub.add_argument("--motion", choices=["color", "lift", "underline"])
@@ -219,6 +259,8 @@ def main():
     args = parser.parse_args()
     if args.command == "doctor":
         doctor()
+    if args.command == "direct":
+        direct_text(args)
     if args.command == "timing":
         data = read(args.project/"edit.json")
         marks = read(args.marks)
