@@ -170,7 +170,8 @@ async function setup(p, face) {
     const t=frame/p.fps;
     const group=p.captions.find(c=>c.start<=t && t<c.end);
     const active=group?.words.findIndex(w=>w.start<=t && t<w.end);
-    const event=p.events.find(e=>e.kind!=="zoom" && e.start<=t && t<e.end);
+    const event=p.events.find(e=>!["zoom","subject"].includes(e.kind)
+      && e.start<=t+1e-9 && t+1e-9<e.end);
     const phase=event?Math.min(1,(t-event.start)*7):0;
     const word=group?.words[active];
     const progress=word && p.motion!=="color" ? Math.min(1,(t-word.start)*9) : 1;
@@ -227,7 +228,7 @@ try {
   let png;
   const backdrops=plan.events.filter(e=>e.kind==="backdrop");
   for(let i=0;i<plan.frames;i++){
-    const masked=backdrops.some(e=>i/plan.fps>=e.start && i/plan.fps<e.end);
+    const masked=backdrops.some(e=>i/plan.fps+1e-9>=e.start && i/plan.fps+1e-9<e.end);
     const mask=masked?readFileSync(join(dirname(input),"mask-"+i+".png")).toString("base64"):null;
     const changed=await page.evaluate((frame,mask)=>window.draw(frame,mask),i,mask);
     if(changed || !png) png=await page.screenshot({omitBackground:true,type:"png"});

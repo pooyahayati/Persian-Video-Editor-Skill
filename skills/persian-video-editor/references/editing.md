@@ -57,7 +57,7 @@ Positive differences mean the planned boundary is late. The mean, median, 95th p
 
 ## Anchored graphics
 
-Replace the suggestion list in `events` with events tied to the edited story. Anchor = the original word ID where the graphic appears. Duration is in **edited** seconds. One graphic at a time, optionally with a separate non-overlapping zoom lane. Never overlap cards or collide with a face. Reduce duration if a later cut brings anchors closer. Use only a few sounds, or omit sound altogether.
+Replace the suggestion list in `events` with events tied to the edited story. Anchor = the original word ID where the graphic appears. Duration is in **edited** seconds. Use one graphic at a time. Zoom and [subject effects](subject.md) each have an independent lane. No overlap within one lane. Never overlap cards or collide with a face. Reduce duration if a later cut brings anchors closer. Use only a few sounds, or omit sound altogether.
 
 Examples for different projects (choose real IDs, timings, evidence and local filenames):
 

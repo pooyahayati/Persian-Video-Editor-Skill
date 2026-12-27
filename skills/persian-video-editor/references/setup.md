@@ -25,7 +25,7 @@ Substitute absolute paths outside the skill for these examples. Use the same mod
 
 ## Optional local vision
 
-For face-guided framing or behind-subject titles, use an isolated Python 3.12 environment. The two optional features are independent. Base editing still works without these packages. Models and recordings stay outside the skill. No automatic download is performed.
+For face-guided framing, subject effects or behind-subject titles, use an isolated Python 3.12 environment. Face detection and portrait matting use separate models. Base editing still works without these packages. Models and recordings stay outside the skill. No automatic download is performed.
 
 ```sh
 python -m pip install -r requirements-vision.txt
@@ -41,7 +41,11 @@ python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --fa
 python -B scripts/pve.py render "lesson" --portrait-model "D:/models/portrait.onnx" --preview 10 --width 540
 ```
 
-Add the desired backdrop to the project before rendering. Omit the portrait flag if no backdrop is used. See [events and alignment](editing.md) for examples. The doctor checks the runtime, while model verification happens when each model is actually used.
+Add the desired backdrop or subject treatment to the project before rendering. Omit the portrait model when no subject feature is used. See [events and alignment](editing.md) and [subject effects](subject.md). To validate one or both models, run the doctor with their paths. It verifies the file hashes and runs an in-memory test tensor. This checks execution without opening footage. It does not certify mask quality.
+
+```sh
+python -B scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+```
 
 ## Diagnosis
 

@@ -117,7 +117,7 @@ def direct_project(data, mode, spacing=None):
     words = [dict(id=w["ids"][0], last=w["ids"][-1], text=w["text"], group=w["segment"],
                   start=w["start"], end=w["end"]) for line in plan["captions"] for w in line["words"]]
     parts = list(passages(words))
-    existing = [(e["start"],e["end"]) for e in plan["events"]]
+    existing = [(e["start"],e["end"]) for e in plan["events"] if e["kind"] != "subject"]
     last_time, last_sound, last_keys = -60., -60., {}
     accepted, decisions = [], []
     for index, part in enumerate(parts):

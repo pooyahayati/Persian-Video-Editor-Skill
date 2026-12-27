@@ -15,7 +15,7 @@ from looks import BOOK, MOTIONS, checked_profile, color, resolve
 from media import HERE, analyze_reference, extract, file_id, inspect_video, probe, recognize, render, run
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
-from timeline import FPS, STYLES, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
+from timeline import FPS, STYLES, SUBJECT_FX, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
 
 
 def read(path):
@@ -180,6 +180,14 @@ def export(args):
     require(plan["fit"] in ("contain","crop") and number(plan["focus_x"])
             and 0 <= plan["focus_x"] <= 1, "Bad fit or focus_x")
     plan["phone_review"] = args.phone
+    plan["cutout"] = args.cutout
+    if args.cutout or args.subject_effect:
+        require(plan["fit"] == "crop", "Subject layers require crop framing")
+    if args.subject_effect:
+        require(not any(e["kind"] == "subject" for e in plan["events"]),
+                "Choose a global subject effect or timed subject events")
+        plan["events"].insert(0, dict(kind="subject", effect=args.subject_effect, start=0.,
+                                      end=plan["frames"]/FPS, fade=0., origin="render"))
     dest = root/("preview" if args.preview else "renders")
     dest.mkdir(exist_ok=True)
     require(dest.resolve().parent == root, "Unexpected output location")
@@ -202,7 +210,7 @@ def export(args):
         print(warning, file=sys.stderr)
 
 
-def doctor():
+def doctor(args):
     for tool in ("node", "ffmpeg", "ffprobe"):
         require(shutil.which(tool), f"Missing {tool}")
         print(tool, shutil.which(tool))
@@ -212,12 +220,22 @@ def doctor():
     print("Vision runtime installed" if find_spec("onnxruntime") and find_spec("numpy")
           else "Install optional vision runtime for --face-model and --portrait-model")
     print("Local ASR installed" if find_spec("faster_whisper") else "Use --words or install optional ASR")
+    from vision import session
+    for kind, path in (("face",args.face_model), ("portrait",args.portrait_model)):
+        if path:
+            np, model = session(path,kind)
+            shape = (1,3,240,320) if kind=="face" else (1,3,512,288)
+            outputs = model.run(None, {"input":np.zeros(shape,dtype=np.float32)})
+            require(all(np.isfinite(v).all() for v in outputs), "Invalid model response")
+            print(kind, "model verified and inference ready")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor")
+    check = commands.add_parser("doctor")
+    check.add_argument("--face-model",type=Path)
+    check.add_argument("--portrait-model",type=Path)
     commands.add_parser("styles", help="List local presets as JSON")
     reference = commands.add_parser("reference", help="Measure the style of a local reference clip")
     reference.add_argument("video", type=Path)
@@ -261,12 +279,14 @@ def main():
         sub.add_argument("--style", choices=(*STYLES,"match"), default=None if action=="render" else STYLES[0])
         if action != "plan":
             sub.add_argument("--phone", action="store_true", help="Save 360px caption checks and frame sheet")
-            sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for backdrop cues")
+            sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for subject separation")
+            sub.add_argument("--cutout", action="store_true", help="Export the clean subject as an alpha MOV")
+            sub.add_argument("--subject-effect", choices=SUBJECT_FX, help="Treat the full background")
             sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
             sub.add_argument("--width", type=int, choices=[360,540,720,1080], default=1080)
     args = parser.parse_args()
     if args.command == "doctor":
-        doctor()
+        doctor(args)
     if args.command == "styles":
         print(json.dumps(BOOK, ensure_ascii=False, indent=2))
     if args.command == "reference":

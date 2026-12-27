@@ -1,8 +1,22 @@
 # Persian Video Editor
 
-تدوینگر ویدیوهای فارسی برای کدکس، نسخهٔ آزمایشی ۰٫۵٫۰
+تدوینگر ویدیوهای فارسی برای کدکس، نسخهٔ آزمایشی ۰٫۶٫۰
 
 یک فیلم از صحبت گوینده و در صورت نیاز تصویر، ضبط صفحه یا متن زمان‌دار بدهید. دستیار معنی جمله‌ها و جای برش‌ها را بررسی می‌کند. ابزار محلی، فیلم عمودی، زیرنویس فارسی و پروژهٔ قابل بازبینی می‌سازد. کاربرد اصلی این نسخه ضبط تک‌نفره و کلیپ کوتاه آموزشی است.
+
+## نسخهٔ ۰٫۶٫۰، جداسازی سوژه و افکت‌ها
+
+با مدل محلی جداسازی می‌توان پس‌زمینه را محو، سیاه‌وسفید، تیره یا یک‌رنگ کرد. دورخط و هاله هم برای تأکید روی گوینده در دسترس‌اند. این افکت‌ها می‌توانند در بازهٔ یک واژه یا در تمام زمان تصویر فعال باشند. خروجی مستقل سوژه با کانال شفافیت نیز اختیاری است.
+
+برای بررسی نصب به فیلم نیازی نیست. پس از آماده‌سازی وابستگی‌ها، از پوشهٔ مهارت این دستورها را اجرا کنید. در دستور سوم مسیر مدل‌هایی را بدهید که روی دستگاه دارید.
+
+```powershell
+python -B scripts/pve.py doctor
+python -B scripts/pve.py styles
+python -B scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+```
+
+[راهنمای تنظیم افکت، شفافیت، هم‌زمانی و محدودیت‌ها](skills/persian-video-editor/references/subject.md)
 
 ## نسخهٔ ۰٫۵٫۰، کتابخانهٔ سبک‌ها و تحلیل مرجع
 
@@ -100,7 +114,7 @@ python -B scripts/pve.py edit "D:/media/input.mp4" "D:/media/second-edit" --word
 python -B scripts/pve.py plan "D:/media/input.mp4" "D:/media/lesson-02" --model "D:/models/small" --dialogue "D:/media/dialogue.json" --face-model "D:/models/face.onnx" --reference "D:/media/reference.mp4" --layout lower --motion lift --auto-cues
 ```
 
-خروجی برنامه را بخوانید، عبارت‌های مهم را با صدا بسنجید و در صورت مناسب بودن قاب، رویداد پشت سوژه را مطابق [نمونه‌های تدوین](skills/persian-video-editor/references/editing.md) اضافه کنید. فقط در صورت استفاده از این رویداد، مدل جداسازی لازم است.
+خروجی برنامه را بخوانید، عبارت‌های مهم را با صدا بسنجید و در صورت مناسب بودن قاب، رویداد پشت سوژه را مطابق [نمونه‌های تدوین](skills/persian-video-editor/references/editing.md) اضافه کنید. برای عنوان پشت سوژه، افکت‌های مبتنی بر سوژه و لایهٔ شفاف، مدل جداسازی لازم است.
 
 ```powershell
 python -B scripts/pve.py render "D:/media/lesson-02" --portrait-model "D:/models/portrait.onnx" --width 720
@@ -131,7 +145,7 @@ python -B scripts/pve.py render "D:/media/class" --phone --width 720
 
 [راه‌اندازی و مدل گفتار](skills/persian-video-editor/references/setup.md)
 
-[قالب برنامهٔ تدوین و نمونهٔ یازده عنصر تصویری](skills/persian-video-editor/references/editing.md)
+[قالب برنامهٔ تدوین و نمونه‌های عناصر تصویری](skills/persian-video-editor/references/editing.md)
 
 [مخزن‌های مبنا و مجوزها](skills/persian-video-editor/THIRD_PARTY_NOTICES.md)
 
@@ -144,6 +158,12 @@ python -B tests/smoke.py
 
 آزمون دوم یک فیلم و صدای کنترل‌شده می‌سازد و برش، زمان زیرنویس، وجود گرافیک در قاب خروجی، صدای افکت و سالم ماندن ورودی را می‌سنجد. به مدل تشخیص گفتار یا سرویس ابری نیاز ندارد.
 
+
+آزمون یکپارچهٔ قابلیت‌های جدید با دادهٔ مصنوعی اجرا می‌شود. به کتابخانهٔ محاسبات عددیِ نصب‌شده با وابستگی‌های بینایی نیاز دارد. به فایل کاربر یا مدل یادگیری ماشین نیاز ندارد.
+
+```powershell
+python -B tests/features.py
+```
 
 آزمون اختیاری زیر به گفتار واقعی، فایل عبارت‌ها، مدل‌های محلی و تنظیمات همان فیلم نیاز دارد. داده‌های شخصی را بیرون از مخزن نگه دارید.
 

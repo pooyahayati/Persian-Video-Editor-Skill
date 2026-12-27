@@ -1,4 +1,5 @@
 """Optional local face placement and per-frame portrait occlusion. No model downloads."""
+from contextlib import ExitStack
 import hashlib
 import math
 from pathlib import Path
@@ -172,38 +173,118 @@ def matte_png(alpha):
             +chunk(b"IDAT", zlib.compress(body, 3))+chunk(b"IEND", b""))
 
 
+MASK_WIDTH, MASK_HEIGHT = 288, 512
+
+
+def window(event):
+    return tuple(math.ceil((event[k]-1e-9)*FPS) for k in ("start","end"))
+
+
+def spans(plan):
+    """Union overlapping mask consumers so the model sees each required frame once."""
+    if plan.get("cutout"):
+        return [(0,plan["frames"])]
+    ranges = []
+    for a,b in sorted(window(e) for e in plan["events"] if e["kind"] in ("subject","backdrop")):
+        if b <= a:
+            continue
+        if ranges and a <= ranges[-1][1]:
+            ranges[-1] = ranges[-1][0], max(ranges[-1][1], b)
+        else:
+            ranges.append((a,b))
+    return ranges
+
+
+def refine_mask(np, raw, previous=None):
+    """Dampen small fluctuations, while respecting motion and edit boundaries."""
+    require(raw.shape == (MASK_HEIGHT,MASK_WIDTH) and np.isfinite(raw).all(),
+            "Invalid subject model output")
+    matte = np.clip(raw, 0., 1.)
+    if previous is not None:
+        weight = .22*np.maximum(0., 1.-np.abs(matte-previous)/.18)
+        matte = matte+(previous-matte)*weight
+    return matte
+
+
+def effect_mask(np, matte, event, n):
+    """White replaces background pixels. Narrow edge effects remain outside the subject."""
+    a,b = window(event)
+    strength = event.get("strength", .65 if event["effect"] == "dim" else 1.)
+    fade = min(event.get("fade", .12)*FPS, (b-a)/2)
+    if fade:
+        u = min(1., (n-a+1)/fade, (b-n)/fade)
+        strength *= u*u*(3-2*u)
+    alpha = 1.-matte
+    if event["effect"] == "outline":
+        edge = matte
+        for axis in (0,1):
+            pad = [(0,0),(0,0)]
+            pad[axis] = (2,2)
+            taps = np.lib.stride_tricks.sliding_window_view(np.pad(edge,pad,mode="edge"),5,axis=axis)
+            edge = taps.max(axis=-1)
+        alpha = np.maximum(0.,edge-matte)
+    elif event["effect"] == "glow":
+        # Integral image of the matte gives a soft halo in linear time.
+        total = np.pad(matte,((13,12),(13,12)),mode="edge").cumsum(0,dtype="float64").cumsum(1)
+        blur = (total[25:,25:]-total[:-25,25:]-total[25:,:-25]+total[:-25,:-25])/625
+        alpha = alpha*np.clip(blur*2.15,0.,1.)**1.5
+    return np.rint(255*strength*alpha).astype("uint8")
+
+
 def matte_frames(source, plan, work, model_path, geometry):
-    events = [e for e in plan["events"] if e["kind"] == "backdrop"]
-    if not events:
+    ranges = spans(plan)
+    if not ranges:
         return
     np, model = session(model_path, "portrait")
-    # Use the same normalized frame selection, edited PTS and crop as the video mix.
-    ranges = [(math.ceil(e["start"]*FPS-1e-8), math.ceil(e["end"]*FPS-1e-8)) for e in events]
+    fx = [e for e in plan["events"] if e["kind"] == "subject"]
+    behind = [window(e) for e in plan["events"] if e["kind"] == "backdrop"]
+    cuts = {k["dest"] for k in plan["keeps"]}
+    # Selection and crop are identical to the final mix. Process only required spans.
     select = "+".join(f"between(n,{a},{b-1})" for a,b in ranges)
-    vf = f"{geometry},select='{select}',scale=288:512:flags=bicubic,format=rgb24"
+    vf = f"{geometry},select='{select}',scale={MASK_WIDTH}:{MASK_HEIGHT}:flags=bicubic,format=rgb24"
     script = work/"portrait.txt"
     script.write_text(vf, encoding="utf8")
     command = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(source), "-map", "0:V:0",
                "-an", "-/filter:v", str(script), "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
-    pixels = 288*512*3
+    pixels = MASK_WIDTH*MASK_HEIGHT
     coverage = []
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as pipe:
+    with ExitStack() as stack:
+        if fx:
+            effects = stack.enter_context((work/"effects.gray").open("xb"))
+            effects.truncate(plan["frames"]*pixels)
+        if plan.get("cutout"):
+            subject = stack.enter_context((work/"subject.gray").open("xb"))
+        pipe = stack.enter_context(subprocess.Popen(command, stdout=subprocess.PIPE))
         try:
             for a,b in ranges:
+                previous = None
                 for n in range(a,b):
-                    raw = pipe.stdout.read(pixels)
-                    require(len(raw) == pixels, f"Incomplete frame for backdrop at {n}")
-                    rgb = np.frombuffer(raw, np.uint8).reshape(512,288,3)
+                    raw = pipe.stdout.read(pixels*3)
+                    require(len(raw) == pixels*3, f"Incomplete frame for subject at {n}")
+                    rgb = np.frombuffer(raw, np.uint8).reshape(MASK_HEIGHT,MASK_WIDTH,3)
                     tensor = (rgb.transpose(2,0,1)[None].astype("float32")/127.5)-1
-                    matte = model.run(None, {"input":tensor})[0][0,0]
+                    result = model.run(None, {"input":tensor})[0][0,0]
+                    matte = refine_mask(np, result, None if n in cuts else previous)
+                    previous = matte
                     ratio = float((matte > .5).mean())
-                    require(.02 < ratio < .975, f"Unusable subject mask at {n}. Move the cue.")
+                    require(.02 < ratio < .975, f"Unusable subject mask at {n}. Check framing or cue range.")
                     coverage.append(ratio)
-                    alpha = (255*np.clip(1.-matte, 0., 1.)).astype("uint8")
-                    (work/f"mask-{n}.png").write_bytes(matte_png(alpha))
+                    if plan.get("cutout"):
+                        subject.write(np.rint(255*matte).astype("uint8").tobytes())
+                    if any(lo <= n < hi for lo,hi in behind):
+                        alpha = np.rint(255*(1.-matte)).astype("uint8")
+                        (work/f"mask-{n}.png").write_bytes(matte_png(alpha))
+                    for event in fx:
+                        lo,hi = window(event)
+                        if lo <= n < hi:
+                            effects.seek(n*pixels)
+                            effects.write(effect_mask(np, matte, event, n).tobytes())
+                            break
             require(not pipe.stdout.read(1) and pipe.wait(timeout=30) == 0, "Matte frame mismatch")
         finally:
             if pipe.poll() is None:
                 pipe.kill()
-    require(coverage, "Backdrop has no visible frame")
-    plan["portrait"] = dict(frames=len(coverage), mean_coverage=round(sum(coverage)/len(coverage), 4))
+    require(coverage, "No visible subject frame")
+    plan["portrait"] = dict(frames=len(coverage), mean_coverage=round(sum(coverage)/len(coverage), 4),
+                            min_coverage=round(min(coverage),4), max_coverage=round(max(coverage),4),
+                            effects=[e["effect"] for e in fx], cutout=bool(plan.get("cutout")))

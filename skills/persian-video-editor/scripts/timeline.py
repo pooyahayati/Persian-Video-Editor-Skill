@@ -7,6 +7,7 @@ import unicodedata
 from looks import BOOK, STYLES
 
 FPS = 30
+SUBJECT_FX = ("blur", "mono", "dim", "solid", "outline", "glow")
 FA = str.maketrans("يك٠١٢٣٤٥٦٧٨٩0123456789", "یک۰۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶۷۸۹")
 ENDING = (".", "؟", "?", "!", "؛", "،", ",")
 UNITS = {"ساعت", "دقیقه", "ثانیه", "روز", "هفته", "درصد", "تومان", "سال", "نفر", "برابر"}
@@ -218,7 +219,7 @@ def rephrase(groups, phrases, source):
 def validate_event(e):
     kind = e["kind"]
     require(kind in ("keyword", "stat", "chart", "compare", "step", "inset", "focus", "zoom",
-                    "illustration", "backdrop", "board"),
+                    "illustration", "backdrop", "board", "subject"),
             "Unknown visual event")
     require(e.get("sound") in (None, "click", "pop", "swish", "tick", "tap", "paper"), "Unknown effect")
     require(isinstance(e.get("title", ""), str), "Invalid title")
@@ -227,6 +228,14 @@ def validate_event(e):
                 ("clock", "search", "bolt", "steps", "note", "mail", "tools", "compare"),
                 "Choose a supported illustration and title")
         require(isinstance(e.get("detail", ""), str), "Invalid illustration detail")
+    elif kind == "subject":
+        require(e.get("effect") in SUBJECT_FX, "Unknown subject effect")
+        strength, fade = e.get("strength", 1), e.get("fade", .12)
+        require(number(strength) and 0 < strength <= 1, "Use a strength in (0, 1]")
+        require(number(fade) and 0 <= fade <= 2, "Fade must be between 0 and 2 seconds")
+        if "color" in e:
+            require(e["effect"] in ("solid","outline","glow") and isinstance(e["color"], str)
+                    and re.fullmatch(r"#[a-fA-F0-9]{6}", e["color"]), "Invalid subject color")
     elif kind == "backdrop":
         require(e.get("title") and len(e["title"]) <= 15, "Use a short background title")
     elif kind == "chart":
@@ -329,8 +338,10 @@ def compile_plan(project):
         require(end - word["start"] >= 1/FPS, "Event too short to render")
         events.append({**raw, "start": word["start"], "end": end})
     events.sort(key=lambda x: x["start"])
-    for zoom in (True, False):
-        lane = [e for e in events if (e["kind"] == "zoom") == zoom]
+    def track(e):
+        return e["kind"] if e["kind"] in ("subject","zoom") else "graphic"
+    for channel in ("subject", "zoom", "graphic"):
+        lane = [e for e in events if track(e) == channel]
         for a, b in zip(lane, lane[1:]):
             require(b["start"] >= a["end"] - 1e-6, f"Overlapping events at {b['anchor']}")
     layout = project.get("layout", "classic")
@@ -345,6 +356,8 @@ def compile_plan(project):
     require(accent is None or (isinstance(accent, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", accent)),
             "Use a six-digit hex accent")
     for e in events:
+        if e["kind"] == "subject":
+            require(project.get("fit", "crop") == "crop", "Subject effects require crop framing")
         if e["kind"] in ("board", "inset", "focus"):
             e["box"] = insert_box(project, e.get("label"))
         if e["kind"] == "backdrop":

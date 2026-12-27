@@ -12,6 +12,7 @@ import wave
 
 from looks import checked_profile, enrich
 from timeline import FPS, require
+from vision import MASK_HEIGHT, MASK_WIDTH, matte_frames, window
 
 HERE = Path(__file__).resolve().parent
 SR = 48000
@@ -263,10 +264,59 @@ def phone_sheet(plan, work, video):
     plan["phone"] = dict(report, sheet_frames=selected)
 
 
+def mask_input(path):
+    return ["-f","rawvideo","-pixel_format","gray","-video_size",f"{MASK_WIDTH}x{MASK_HEIGHT}",
+            "-framerate",str(FPS),"-i",str(path)]
+
+
+def cutout_layer(source, plan, geometry, width, height, work, dest):
+    """Straight-alpha clean plate after cuts and crop, before zoom, graphics or sound."""
+    graph = (f"[0:V:0]{geometry},format=rgb24[clean];"
+             f"[1:v]scale={width}:{height}:flags=bilinear,format=gray[alpha];"
+             "[clean][alpha]alphamerge,format=argb[plate]")
+    script = work/"cutout.txt"
+    script.write_text(graph, encoding="utf8")
+    run(["ffmpeg","-v","error","-nostdin","-i",str(source),*mask_input(work/"subject.gray"),
+         "-/filter_complex",str(script),"-map","[plate]","-an","-frames:v",str(plan["frames"]),
+         "-c:v","qtrle","-pix_fmt","argb",str(dest)])
+    meta = json.loads(run(["ffprobe","-v","error","-show_streams","-of","json",str(dest)]).stdout)
+    streams = meta["streams"]
+    require(len(streams)==1 and streams[0].get("pix_fmt")=="argb" and
+            int(streams[0].get("nb_frames",0))==plan["frames"], "Invalid cutout stream")
+
+
+def subject_filters(graph, plan, width, height):
+    """Each mask is consumed on its own lane, before inserts and foreground captions."""
+    events = [e for e in plan["events"] if e["kind"] == "subject"]
+    if not events:
+        return "framed", 3
+    labels = "".join(f"[mask{i}]" for i in range(len(events)))
+    split = f",split={len(events)}" if len(events)>1 else ""
+    graph.append(f"[3:v]scale={width}:{height}:flags=bilinear,format=gray{split}{labels}")
+    base = "framed"
+    for i, event in enumerate(events):
+        effect = event["effect"]
+        if effect == "blur":
+            op = f"gblur=sigma={width*.021:.3f}:steps=2"
+        elif effect == "mono":
+            op = "hue=s=0"
+        else:
+            default = "#000000" if effect=="dim" else "#102239" if effect=="solid" else plan["accent"]
+            color = event.get("color",default)[1:]
+            op = f"drawbox=x=0:y=0:w=iw:h=ih:color=0x{color}:t=fill"
+        a,b = window(event)
+        graph.extend([f"[{base}]split[base{i}][filter{i}]",
+                      f"[filter{i}]{op},format=yuv420p[treated{i}]",
+                      f"[treated{i}][mask{i}]alphamerge[fx{i}]",
+                      f"[base{i}][fx{i}]overlay=enable='between(t,{(a-.5)/FPS:.9f},{(b-.5)/FPS:.9f})'"
+                      f":eof_action=pass[subject{i}]"])
+        base = f"subject{i}"
+    return base, 4
+
+
 def render(source, folder, plan, work, width, out, portrait_model=None):
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
-    from vision import matte_frames
     keeps = plan["keeps"]
     select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
     timing = (f"fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
@@ -275,6 +325,8 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     crop = (f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
             f"crop={width}:{height}:'(iw-ow)*{focus}':(ih-oh)/2")
     matte_frames(source, plan, work, portrait_model, timing + "," + crop)
+    if plan.get("cutout"):
+        cutout_layer(source, plan, timing+","+crop, width, height, work, out.parent/"subject.mov")
     preview = work / "overlay.mov"
     payload = work / "render.json"
     payload.write_text(json.dumps({**plan, "width": width, "height": height}), encoding="utf-8")
@@ -308,7 +360,9 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                       "[bg][fg]overlay=(W-w)/2:(H-h)/2[framed]"])
     else:
         graph.append(f"[v]{crop}[framed]")
-    base = "framed"
+    base, first_insert = subject_filters(graph, plan, width, height)
+    if first_insert == 4:
+        cmd.extend(mask_input(work/"effects.gray"))
     inserts = 0
     for i, e in enumerate(plan["events"]):
         start, end = e["start"], e["end"]
@@ -332,7 +386,7 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                 if media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
                     cmd.extend(["-loop", "1", "-framerate", str(FPS)])
                 cmd.extend(["-t", str(end-start), "-i", str(media)])
-                feed = f"[{3+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
+                feed = f"[{first_insert+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
                 inserts += 1
             box = e["box"]
             w, h = 2*round(width*box["w"]/2160), 2*round(height*box["h"]/3840)
