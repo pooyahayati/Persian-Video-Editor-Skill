@@ -144,6 +144,8 @@ class Compatibility(unittest.TestCase):
                 save(edit,data)
                 before = edit.read_bytes()
                 out = Path(cli("render",project,"--width",360))
+                # The CLI resolves the project path, but Windows TEMP may use an 8.3 alias.
+                renders = (project/"renders").resolve(strict=True)
                 self.assertEqual(before,edit.read_bytes())
                 plan = read(out/"timeline.json")
                 self.assertEqual(plan["events"],[])
@@ -158,7 +160,7 @@ class Compatibility(unittest.TestCase):
                     self.assertNotIn("Traceback",error)
                     self.assertIn("Persian Video Editor",error)
                     self.assertEqual(edit.read_bytes(),bad)
-                    self.assertEqual(list((project/"renders").iterdir()),[out])
+                    self.assertEqual(list(renders.iterdir()),[out])
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),digest)
 
     def test_all_presets(self):
