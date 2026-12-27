@@ -69,16 +69,72 @@ def framing(detections, aspect):
     return dict(evidence, fit="crop", focus_x=round(focus, 5), reason="single-speaker median")
 
 
-def face_profile(source, info, path, run):
+def follow_faces(detections, aspect, duration):
+    """Estimate a single horizontal pan. Never guess which of two people is speaking."""
+    base = framing(detections, aspect)
+    n = len(detections)
+    span = (9/16)/aspect
+
+    def fallback(reason, contain=True):
+        if contain:
+            base.update(fit="contain", focus_x=.5)
+        return dict(base, tracking=[], follow_status=reason)
+
+    if span >= .98:
+        return fallback("no horizontal crop space", False)
+    if n < 4 or base["detections"] < .8*n:
+        return fallback("sparse detections")
+    if any(len(row) > 1 for row in detections):
+        return fallback("multiple faces")
+    dt = duration/n
+    # Short gaps may be bridged, never chase a new face after a long dropout.
+    indices = [i for i, row in enumerate(detections) if row]
+    if (indices[0]*dt > .4 or (n-1-indices[-1])*dt > .4
+            or any((b-a-1)*dt > .4 for a,b in zip(indices, indices[1:]))):
+        return fallback("lost subject")
+    boxes = [detections[i][0] for i in indices]
+    centers = [(b[0]+b[2])/2 for b in boxes]
+    if any(b[2]-b[0] > .92*span for b in boxes):
+        return fallback("face too wide")
+    if any(abs(x-y) > .95*span*(b-a)*dt+.025 for x,y,a,b in
+           zip(centers, centers[1:], indices, indices[1:])):
+        return fallback("abrupt subject change")
+    if max(centers)-min(centers) < .09*span:
+        return fallback("stable subject", False)
+    points = []
+    for i, (k, box) in enumerate(zip(indices, boxes)):
+        # Symmetric filtering avoids lag. Limit the crop to the observed face
+        # and a margin, also when the speaker is near the edge of the source.
+        local = range(max(0,i-2), min(len(boxes),i+3))
+        weights = [max(0., 1-abs(indices[j]-k)*dt/.58) for j in local]
+        center = sum(centers[j]*z for j,z in zip(local, weights))/sum(weights)
+        margin = .04*span
+        lo, hi = max(0., box[2]+margin-span), min(1-span, box[0]-margin)
+        left = min(hi, max(lo, center-span/2))
+        if points:
+            prev = points[-1]["focus_x"]*(1-span)
+            if abs(prev-left) < .012*span and lo <= prev <= hi:
+                left = prev
+        frame = min(math.ceil(duration*FPS)-1, int((k+.5)*dt*FPS))
+        points.append(dict(frame=frame, focus_x=round(max(0., min(1., left/(1-span))), 6)))
+    return dict(base, fit="crop", reason="smoothed single speaker", follow_status="active",
+                focus_x=points[0]["focus_x"], tracking=points)
+
+
+def face_profile(source, info, path, run, follow=False):
     np, model = session(path, "face")
     aspect = info["width"]/info["height"]
+    duration = info["duration"]
+    count = 12
+    if follow and aspect > .575:
+        count = min(300, max(1, int(duration*FPS)), math.ceil(duration*5))
     w = min(320, round(240*aspect))
     h = min(240, round(320/aspect))
     require(min(w, h) >= 16, "Unexpected aspect ratio for face detection")
     left, top = (320-w)//2, (240-h)//2
     raw = run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-map", "0:V:0",
-               "-an", "-vf", f"fps=12/{info['duration']},scale={w}:{h},format=rgb24,"
-               f"pad=320:240:{left}:{top}", "-frames:v", "12", "-f", "rawvideo", "-"]).stdout
+               "-an", "-vf", f"fps={count}/{duration},scale={w}:{h},format=rgb24,"
+               f"pad=320:240:{left}:{top}", "-frames:v", str(count), "-f", "rawvideo", "-"]).stdout
     detections = []
     for frame in np.frombuffer(raw, np.uint8).reshape((-1, 240, 320, 3)):
         im = (frame.astype("float32")-127.)/128.
@@ -96,6 +152,8 @@ def face_profile(source, info, path, run):
                 continue
             selected.append([x1,y1,x2,y2])
         detections.append(selected)
+    if follow:
+        return follow_faces(detections, aspect, duration)
     return framing(detections, aspect)
 
 

@@ -1,6 +1,6 @@
 // Transparent, deterministic overlay. The page has no network access or file URL.
 import {spawn} from "node:child_process";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname,join} from "node:path";
 import {once} from "node:events";
 import puppeteer from "puppeteer-core";
@@ -75,6 +75,7 @@ async function setup(p, face) {
   function build(event) {
     visual.replaceChildren();
     visual.className="";
+    visual.style.removeProperty("top");
     if (!event) return;
     if(event.kind==="backdrop") {
       visual.className="behind";
@@ -83,11 +84,21 @@ async function setup(p, face) {
       return;
     }
     if(event.kind==="illustration") return illustration(event);
-    if (["inset","focus"].includes(event.kind)) {
+    if (["inset","focus","board"].includes(event.kind)) {
+      const {y,w,h}=event.box;
+      visual.style.top=y+"px";
+      if(event.label){
+        visual.className="labeled";
+        const box=el(visual,"div","insertFrame");
+        box.style.cssText="left:"+(1080-w)/2+"px;width:"+w+"px;height:"+(h+92)+"px";
+        const label=el(box,"div","insertLabel",event.label);
+        label.style.top=(h-2)+"px";
+        fit(label,98);
+      }
       if(event.kind==="focus") {
         const ring=el(visual,"span","ring");
-        ring.style.left=(108+864*(event.x??.5))+"px";
-        ring.style.top=(499.2*(event.y??.5))+"px";
+        ring.style.left=((1080-w)/2+w*(event.x??.5))+"px";
+        ring.style.top=(h*(event.y??.5))+"px";
       }
       return;
     }
@@ -120,6 +131,40 @@ async function setup(p, face) {
     if(panel.scrollWidth>panel.clientWidth+1 || panel.offsetHeight>540)
       throw Error("Graphic exceeds safe area: shorten text");
   }
+  const stats={width:360,height:640,captions:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
+  const seen=new Set();
+  window.phoneReport=()=>stats;
+  function assess(group, event, frame) {
+    if(!group) return;
+    const px=+((parseFloat(getComputedStyle(captions).fontSize))/3).toFixed(1);
+    const count=Array.from(group.words.map(w=>w.text).join(" ")).length;
+    const rate=+(count/(group.end-group.start)).toFixed(1);
+    const flag=reason=>{
+      const key=group.start+"/"+reason;
+      if(seen.has(key)) return;
+      seen.add(key);
+      stats.flags.push({frame,anchor:group.words[0].ids[0],reason,font_px:px,chars_per_sec:rate});
+    };
+    if(group!==prevGroup) {
+      stats.captions++;
+      stats.min_font_px=Math.min(stats.min_font_px??px,px);
+      stats.peak_chars_per_sec=Math.max(stats.peak_chars_per_sec,rate);
+      if(px<14) flag("small text");
+      if(rate>20) flag("fast caption");
+    }
+    const rect=captions.getBoundingClientRect();
+    if(rect.x<.04*p.width || rect.right>.96*p.width || rect.top<0 || rect.bottom>p.height)
+      flag("edge clearance");
+    if(event && event.kind!=="backdrop") {
+      const area=visual.firstElementChild?.getBoundingClientRect();
+      let top=area?.top, bottom=area?.bottom;
+      if(["inset","focus","board"].includes(event.kind)) {
+        top=event.box.y*p.height/1920;
+        bottom=top+(event.box.h+(event.label?92:0))*p.height/1920;
+      }
+      if(top<rect.bottom && bottom>rect.top) flag("graphic overlap");
+    }
+  }
   let prevGroup, prevEvent, prevKey;
   window.draw = (frame,mask) => {
     const t=frame/p.fps;
@@ -149,7 +194,6 @@ async function setup(p, face) {
         captions.style.fontSize="";
         fit(captions,p.layout==="lower"?218:280);
       }
-      prevGroup=group;
     }
     captions.style.setProperty("--rise",(-8*Math.sin(.66*Math.PI*progress))+"px");
     captions.style.setProperty("--draw",String(.15+.85*progress));
@@ -162,6 +206,8 @@ async function setup(p, face) {
       visual.style.setProperty("--enter",String(.86+.14*ease));
       visual.style.transform="translateY("+((1-ease)*16)+"px)";
     }
+    if(p.phone_review) assess(group,event,frame);
+    prevGroup=group;
     return true;
   };
 }
@@ -188,6 +234,10 @@ try {
     if(!encoder.stdin.write(png)) await once(encoder.stdin,"drain");
   }
   encoder.stdin.end();
+  if(plan.phone_review) {
+    const report=await page.evaluate(()=>window.phoneReport());
+    writeFileSync(join(dirname(input),"phone.json"),JSON.stringify(report));
+  }
   const [code]=await done;
   if(code!==0) throw Error("Overlay encoder failed: "+code);
 } finally {

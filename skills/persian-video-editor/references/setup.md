@@ -66,3 +66,11 @@ python -B tests/film.py --source "input.mp4" --reference "style.mp4" --dialogue 
 ```
 
 This checks local alignment, framing, visual suggestions, masks, subtitle counts, full decoding, timing and source integrity. Inspect the exported imagery and listen to the voice separately. Keep media, private paths, test outputs and weights out of the repository.
+
+## Motion and board regression
+
+Run `python -B tests/motion.py --help` from the repository root. Supply a local portrait clip, a JSON array of checked words with text, start and end, a model path and a fresh destination. Pick a continuous single-speaker excerpt that lasts 6–18 seconds after the speed change. The optional group counts must cover all included words. This test creates a moving wide fixture with a vector board and accelerated speech. It requires the FFmpeg ASS filter. It checks pan range, movement between samples, visible skin-colored pixels on the chosen fixture and actual diagram pixels before and after the cue. Adapt the fixture-specific color checks to the source if needed. No user media or model files are part of the test suite.
+
+```sh
+python -B tests/motion.py --source "input.mp4" --words "words.json" --face-model "D:/models/face.onnx" --start 0 --end 10 --speed 1.25 --dest "D:/tests/motion"
+```

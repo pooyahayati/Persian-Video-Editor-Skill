@@ -11,8 +11,9 @@ import uuid
 
 from editorial import direct
 from media import HERE, extract, file_id, inspect_video, probe, recognize, reference_profile, render, run
+from timing import compare, quiet_intervals, refine
 from vision import face_profile
-from timeline import FPS, STYLES, compile_plan, number, require, speech_review, srt, suggest, transcript
+from timeline import FPS, STYLES, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
 
 
 def read(path):
@@ -30,6 +31,7 @@ def prepare(args):
     require(source.is_file(), "Expected an input video")
     require(not folder.exists(), "Use a new project directory. Reuse an existing one with render.")
     require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
+    require(not args.follow or args.face_model, "--follow requires --face-model")
     info = probe(source)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "audio.wav"
@@ -40,6 +42,7 @@ def prepare(args):
         else:
             raw, issues, phrases = recognize(wav, args.model, read(args.dialogue) if args.dialogue else None)
         words = transcript(raw, info["duration"])
+        updates = refine(words, list(quiet_intervals(wav))) if args.snap_pauses else []
     if info["rotation"] % 180:
         info["width"], info["height"] = info["height"], info["width"]
     cuts, flags, events = suggest(words, silence, args.style)
@@ -54,7 +57,8 @@ def prepare(args):
         profile["sha256"] = file_id(ref)
     framing = {}
     if args.face_model:
-        framing = face_profile(source, info, args.face_model, run)
+        framing = face_profile(source, info, args.face_model, run, args.follow)
+    tracking = framing.pop("tracking", [])
     fit = framing.get("fit", "contain" if info["width"]/info["height"] > .72 else "crop")
     lower = fit == "crop" and framing.get("face_bounds", [0,0,0,1])[3] <= .51
     beats, ideas, contexts = direct(words, cuts, info["duration"], events, profile.get("cue_spacing", 3.5))
@@ -66,12 +70,14 @@ def prepare(args):
     if args.auto_cues and origin != "model" and args.style != "minimal":
         events.extend(x["proposal"] for x in ideas if not x["needs_review"])
     data = dict(schema=1, source={**info, "path": str(source), "sha256": file_id(source)},
-                style=args.style, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing,
+                style=args.style, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing, tracking=tracking,
                 caption_position="bottom", layout=args.layout or ("lower" if lower else "classic"),
                 motion=args.motion or profile.get("motion", "color"), accent=profile.get("accent"),
                 reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
-                review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
+                timing_adjustments=updates, review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
     compile_plan(data)
+    if args.follow:
+        print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
     write(folder/"edit.json", data)
     held = sum(x["needs_review"] for x in ideas)
@@ -93,7 +99,9 @@ def preview(plan, seconds):
     groups = clip(plan["captions"])
     for g in groups:
         g["words"] = clip(g["words"])
-    return {**plan, "keeps": keeps, "frames": frames, "words": clip(plan["words"]),
+    cropped = camera_path(plan.get("tracking", []), [dict(first=0, stop=frames, dest=0)],
+                          plan["frames"]/FPS, resolved=True)
+    return {**plan, "keeps": keeps, "frames": frames, "tracking": cropped, "words": clip(plan["words"]),
             "captions":groups, "events":clip(plan["events"]), "preview":True}
 
 
@@ -140,6 +148,7 @@ def export(args):
     plan["fit"] = data.get("fit", "crop")
     require(plan["fit"] in ("contain","crop") and number(plan["focus_x"])
             and 0 <= plan["focus_x"] <= 1, "Bad fit or focus_x")
+    plan["phone_review"] = args.phone
     dest = root/("preview" if args.preview else "renders")
     dest.mkdir(exist_ok=True)
     require(dest.resolve().parent == root, "Unexpected output location")
@@ -150,7 +159,8 @@ def export(args):
         info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
-        write(pack/"checks.json", dict(media=info, warnings=plan["warnings"], source_review=data.get("review", []),
+        write(pack/"checks.json", dict(media=info, warnings=plan["warnings"], phone=plan.get("phone"),
+                                       source_review=data.get("review", []),
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
         (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
         (pack/"review.html").write_text(review_page(plan), encoding="utf8")
@@ -180,6 +190,10 @@ def main():
     inspection = commands.add_parser("inspect", help="12 sample frames and scene timings")
     inspection.add_argument("video", type=Path)
     inspection.add_argument("directory", type=Path)
+    timing = commands.add_parser("timing", help="Compare source boundaries to checked word marks")
+    timing.add_argument("project", type=Path)
+    timing.add_argument("--marks", type=Path, required=True)
+    timing.add_argument("--tolerance-ms", type=float, default=100)
     for action in ("plan", "render", "edit"):
         sub = commands.add_parser(action)
         if action != "render":
@@ -189,6 +203,8 @@ def main():
             mode.add_argument("--words", type=Path, help="Timed transcript JSON")
             sub.add_argument("--dialogue", type=Path, help="Reviewed speech windows to align with --model")
             sub.add_argument("--reference", type=Path, help="Local reference for color, motion and spacing")
+            sub.add_argument("--snap-pauses", action="store_true", help="Trim word edges inside quiet pauses")
+            sub.add_argument("--follow", action="store_true", help="Follow one moving speaker on wide footage")
             sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
             sub.add_argument("--auto-cues", action="store_true", help="Apply unambiguous ideas on reviewed text")
             sub.add_argument("--layout", choices=["classic", "lower"])
@@ -196,12 +212,22 @@ def main():
         sub.add_argument("project", type=Path)
         sub.add_argument("--style", choices=STYLES, default=None if action=="render" else STYLES[0])
         if action != "plan":
+            sub.add_argument("--phone", action="store_true", help="Save 360px caption checks and frame sheet")
             sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for backdrop cues")
             sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
             sub.add_argument("--width", type=int, choices=[360,540,720,1080], default=1080)
     args = parser.parse_args()
     if args.command == "doctor":
         doctor()
+    if args.command == "timing":
+        data = read(args.project/"edit.json")
+        marks = read(args.marks)
+        require(isinstance(marks, list), "Expected a list of reference marks")
+        for m in marks:
+            for edge in ("start", "end"):
+                if edge in m:
+                    require(number(m[edge]) and m[edge] <= data["source"]["duration"], "Mark outside source")
+        print(json.dumps(compare(data["words"], marks, args.tolerance_ms), indent=2))
     if args.command == "inspect":
         inspect_video(args.video, args.directory.resolve())
     if args.command in ("plan","edit"):

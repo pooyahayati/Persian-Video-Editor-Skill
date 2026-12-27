@@ -217,7 +217,7 @@ def rephrase(groups, phrases, source):
 def validate_event(e):
     kind = e["kind"]
     require(kind in ("keyword", "stat", "chart", "compare", "step", "inset", "focus", "zoom",
-                    "illustration", "backdrop"),
+                    "illustration", "backdrop", "board"),
             "Unknown visual event")
     require(e.get("sound") in (None, "click", "pop", "swish", "tick", "tap", "paper"), "Unknown effect")
     require(isinstance(e.get("title", ""), str), "Invalid title")
@@ -238,8 +238,19 @@ def validate_event(e):
         require(number(e["value"]), "Invalid stat")
     elif kind == "compare":
         require(all(isinstance(e.get(x), str) and e[x] for x in ("left", "right")), "Missing comparison text")
-    elif kind in ("inset", "focus"):
-        require(isinstance(e.get("file"), str) and e["file"], "Use a local still or video")
+    elif kind in ("inset", "focus", "board"):
+        if kind == "board":
+            region = e["region"]
+            require(isinstance(region, list) and len(region) == 4 and all(number(v) for v in region),
+                    "Expected board region [left, top, width, height]")
+            x, y, w, h = region
+            require(0 <= x and 0 <= y and w >= .03 and h >= .03 and x+w <= 1 and y+h <= 1,
+                    "Board region outside source")
+            require(e.get("label"), "Board needs a label")
+        else:
+            require(isinstance(e.get("file"), str) and e["file"], "Use a local still or video")
+        if "label" in e:
+            require(isinstance(e["label"], str) and e["label"].strip(), "Use a short insert label")
         for key in ("x", "y"):
             v = e.get(key, .5)
             require(number(v) and 0 <= v <= 1, "Expected normalized coordinates")
@@ -249,12 +260,60 @@ def validate_event(e):
         require(number(e.get("scale", 1.1)) and 1 < e.get("scale", 1.1) <= 1.3, "Zoom must be 1–1.3")
 
 
+def camera_path(points, keeps, duration, *, resolved=False):
+    """Remap validated source keyframes to retained frames. Reset at each edit."""
+    from bisect import bisect_right
+    require(isinstance(points, list) and (resolved or len(points) <= 300), "Expected at most 300 tracking points")
+    if not points:
+        return []
+    frames, positions = [], []
+    for row in points:
+        frame, x = row["frame"], row["focus_x"]
+        require(type(frame) is int and 0 <= frame < math.ceil(duration*FPS)
+                and (not frames or frame > frames[-1]) and number(x) and 0 <= x <= 1,
+                "Invalid tracking keyframe")
+        frames.append(frame)
+        positions.append(x)
+
+    def at(f):
+        i = bisect_right(frames, f)
+        if i in (0, len(frames)):
+            return positions[0 if not i else -1]
+        a, b = frames[i-1:i+1]
+        return positions[i-1]+(positions[i]-positions[i-1])*(f-a)/(b-a)
+
+    resolved = []
+    for span in keeps:
+        a, b = span["first"], span["stop"]-1
+        for f in sorted({a, b, *(n for n in frames if a < n < b)}):
+            resolved.append(dict(frame=f-a+span["dest"], focus_x=round(at(f), 6)))
+    return resolved
+
+
+def insert_box(project, label):
+    """Use one 1080 x 1920 design rectangle in the compositor and browser."""
+    lower = project.get("layout") == "lower"
+    y = 820 if lower else 947 if project.get("caption_position") == "top" else 225
+    h, w = (396, 864) if label else (499.2, 864)
+    if label and lower:
+        bounds = project.get("framing", {}).get("face_bounds")
+        bottom = .46 if not bounds or project.get("fit") == "contain" else bounds[3]
+        require(number(bottom) and 0 <= bottom <= 1, "Invalid face bounds")
+        y = max(y, math.ceil(1920*bottom)+24)
+        h = min(h, 1230-y)
+        require(h >= 134, "Not enough space below face for a labeled inset. Change layout.")
+        w = round(h*864/396)
+    return dict(y=y, w=w, h=h)
+
+
 def compile_plan(project):
     source = project["source"]
     style = project["style"]
     require(style in STYLES and project["schema"] == 1, "Unknown style or plan version")
     require(project.get("caption_position", "bottom") in ("top", "bottom"), "Bad caption position")
     keeps, words, frames = keep_map(project["cuts"], project["words"], source["duration"])
+    tracking = camera_path(project.get("tracking", []), keeps, source["duration"])
+    require(not tracking or project.get("fit", "crop") == "crop", "Clear tracking before using contain")
     mapped = {w["id"]: w for w in words}
     events, warnings = [], []
     for raw in project["events"]:
@@ -283,6 +342,8 @@ def compile_plan(project):
     require(accent is None or (isinstance(accent, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", accent)),
             "Use a six-digit hex accent")
     for e in events:
+        if e["kind"] in ("board", "inset", "focus"):
+            e["box"] = insert_box(project, e.get("label"))
         if e["kind"] == "backdrop":
             require(position == "bottom" and project.get("fit", "crop") == "crop",
                     "Backdrop needs crop framing and bottom captions")
@@ -298,7 +359,7 @@ def compile_plan(project):
                 g["end"] = min(stop, round(g["end"]+.23, 6))
     return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
                 position=project.get("caption_position", "bottom"), warnings=warnings,
-                captions=groups, layout=layout, motion=motion, accent=accent)
+                captions=groups, tracking=tracking, layout=layout, motion=motion, accent=accent)
 
 
 def srt(groups):

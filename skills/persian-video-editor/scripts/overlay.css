@@ -69,3 +69,9 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
  border-radius:50%;background:#102438;border:7px solid var(--color)}
 .orbit:before{left:-29px}
 .orbit:after{right:-29px}
+#visual.labeled{transform:none!important}
+.insertFrame{position:absolute;top:0;
+ border-radius:0 0 24px 24px;box-shadow:0 0 0 3px #ffffff42,0 23px 42px #050e1859}
+.insertLabel{position:absolute;left:0;right:0;background:#081925;
+ padding:6px 26px;color:var(--ink);font-weight:770;font-size:48px;line-height:1.55;
+ white-space:nowrap;overflow:hidden;border-radius:0 0 24px 24px;border-top:5px solid var(--color)}

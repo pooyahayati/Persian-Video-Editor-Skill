@@ -178,6 +178,55 @@ def effects(plan, file):
         target.writeframes(buf.tobytes())
 
 
+def crop_focus(plan):
+    """A balanced expression keeps FFmpeg parser depth small on long takes."""
+    points = plan.get("tracking", [])
+    if not points:
+        return str(plan.get("focus_x", .5))
+    if len(points) == 1:
+        return str(points[0]["focus_x"])
+
+    def interval(i, j):
+        if j == i+1:
+            a, b = points[i], points[j]
+            speed = (b["focus_x"]-a["focus_x"])/(b["frame"]-a["frame"])
+            return f"({a['focus_x']:.7f}+(n-{a['frame']})*({speed:.10f}))"
+        k = (i+j)//2
+        return f"if(lt(n,{points[k]['frame']}),{interval(i,k)},{interval(k,j)})"
+
+    return interval(0, len(points)-1)
+
+
+def phone_sheet(plan, work, video):
+    report = json.loads((work/"phone.json").read_text(encoding="utf-8"))
+    # Prioritize flagged frames and labeled inserts, then spread the remaining
+    # samples across caption midpoints. Avoid near-duplicates when possible.
+    candidates = [r["frame"] for r in report["flags"]]
+    for event in plan["events"]:
+        if event["kind"] == "board" or event.get("label"):
+            candidates.insert(0, int((event["start"]+event["end"])*FPS/2))
+    midpoints = [int((c["start"]+c["end"])*FPS/2) for c in plan["captions"]]
+    for k in (1, 3, 5, 7):
+        target = int(plan["frames"]*k/8)
+        candidates.append(min(midpoints, key=lambda n: abs(n-target)) if midpoints else target)
+    candidates += midpoints
+    selected = []
+    for gap in (FPS*.7, 1):
+        for frame in candidates:
+            if len(selected) == 4:
+                break
+            if all(abs(frame-other) >= gap for other in selected):
+                selected.append(frame)
+    selected.sort()
+    selector = "+".join(f"eq(n,{n})" for n in selected)
+    tile = "2x2" if len(selected)>2 else f"{len(selected)}x1"
+    run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(video), "-an", "-vf",
+         f"select='{selector}',scale=360:640:flags=lanczos,tile={tile}:nb_frames={len(selected)}",
+         "-frames:v", "1", str(video.parent/"phone.png")])
+    require((video.parent/"phone.png").is_file(), "No phone review sheet")
+    plan["phone"] = dict(report, sheet_frames=selected)
+
+
 def render(source, folder, plan, work, width, out, portrait_model=None):
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
@@ -186,9 +235,9 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     select = "+".join(f"between(n,{k['first']},{k['stop']-1})" for k in keeps)
     timing = (f"fps={FPS},tpad=stop_mode=clone:stop_duration=1,"
               f"select='{select}',setpts=N/({FPS}*TB),setsar=1")
-    focus = plan.get("focus_x", .5)
+    focus = crop_focus(plan)
     crop = (f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={width}:{height}:(iw-ow)*{focus}:(ih-oh)/2")
+            f"crop={width}:{height}:'(iw-ow)*{focus}':(ih-oh)/2")
     matte_frames(source, plan, work, portrait_model, timing + "," + crop)
     preview = work / "overlay.mov"
     payload = work / "render.json"
@@ -200,7 +249,11 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
            "-i", str(preview), "-i", str(audio)]
     # Normalize variable-rate footage once, then use the same frame ranges for both streams.
     per = SR // FPS
-    graph = [f"[0:V:0]{timing}[v]"]
+    boards = [i for i, e in enumerate(plan["events"]) if e["kind"] == "board"]
+    # Split the retimed source before reframing so a board outside the portrait
+    # window remains available at exactly the same instant, even after cuts.
+    split = (f",split={len(boards)+1}"+"".join(f"[detail{i}]" for i in boards)) if boards else ""
+    graph = [f"[0:V:0]{timing}{split}[v]"]
     for i, span in enumerate(keeps):
         a, b = span["first"]*per, span["stop"]*per
         length = (b-a)/SR
@@ -230,21 +283,27 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
             graph.extend([f"[{base}]split[main{i}][close{i}]",
                           f"[close{i}]scale={zw}:{zh},crop={width}:{height}[punch{i}]",
                           f"[main{i}][punch{i}]overlay=enable='{active}'[v{i}]"])
-        elif e["kind"] in ("inset", "focus"):
-            rel = Path(e["file"])
-            media = (folder / rel).resolve()
-            require(not rel.is_absolute() and media.is_relative_to(folder) and media.is_file()
-                    and media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"),
-                    "Use a project-local picture or video")
-            if media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                cmd.extend(["-loop", "1", "-framerate", str(FPS)])
-            cmd.extend(["-t", str(end-start), "-i", str(media)])
-            w, h = 2*round(width*.4), 2*round(height*.13)
-            y = (820 if plan["layout"] == "lower" else 947 if plan["position"] == "top" else 225)/1920
-            graph.extend([f"[{3+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
+        elif e["kind"] in ("inset", "focus", "board"):
+            if e["kind"] == "board":
+                x, y, rw, rh = e["region"]
+                feed = f"[detail{i}]crop=iw*{rw}:ih*{rh}:iw*{x}:ih*{y},"
+            else:
+                rel = Path(e["file"])
+                media = (folder / rel).resolve()
+                require(not rel.is_absolute() and media.is_relative_to(folder) and media.is_file()
+                        and media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"),
+                        "Use a project-local picture or video")
+                if media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                    cmd.extend(["-loop", "1", "-framerate", str(FPS)])
+                cmd.extend(["-t", str(end-start), "-i", str(media)])
+                feed = f"[{3+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
+                inserts += 1
+            box = e["box"]
+            w, h = 2*round(width*box["w"]/2160), 2*round(height*box["h"]/3840)
+            y = box["y"]/1920
+            graph.extend([feed +
                           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[card{i}]",
                           f"[{base}][card{i}]overlay=(W-w)/2:H*{y}:enable='{active}':eof_action=pass[v{i}]"])
-            inserts += 1
         else:
             continue
         base = f"v{i}"
@@ -252,12 +311,17 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                   "[voice]asplit[main][key]",
                   "[2:a][key]sidechaincompress=threshold=0.04:ratio=4:attack=4:release=190[fx]",
                   "[main][fx]amix=inputs=2:duration=first:normalize=0,"
-                  "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[mix]"])
+                  # A short, silent preview can yield nonfinite loudnorm samples.
+                  # Normalize with a complete window and trim exactly to the timeline.
+                  "apad=whole_dur=3.2,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,"
+                  f"atrim=end_sample={plan['frames']*per}[mix]"])
     script = work / "mix.txt"
     script.write_text(";\n".join(graph), encoding="utf8")
     run([*cmd, "-/filter_complex", str(script), "-map", "[out]", "-map", "[mix]",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac",
          "-b:a", "160k", "-movflags", "+faststart", "-t", f"{seconds:.7f}", str(out)])
+    if plan.get("phone_review"):
+        phone_sheet(plan, work, out)
     info = probe(out)
     require((info["width"], info["height"]) == (width, height), "Unexpected output dimensions")
     require(max(abs(info[k]-seconds) for k in ("video_seconds", "audio_seconds")) <= 1/FPS+.001,

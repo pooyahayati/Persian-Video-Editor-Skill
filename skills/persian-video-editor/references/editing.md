@@ -29,9 +29,31 @@ The optional `phrases` field in a timed transcript or project lists every origin
 
 - `beats` records source IDs, passages and possible roles. Boundaries use pauses, punctuation, cut edges and a 36-word cap. Read across boundaries before interpreting a contrast or correction. `ideas` contains an excerpt and an anchored `proposal`. Local Persian rules cover examples, comparisons, tools, steps and other common teaching cues. Manually add missing visuals or drop misleading suggestions.
 - `--auto-cues` can add neutral illustrations on supplied or aligned words. Raw recognition and minimal style keep them as ideas. Questions, contrasts, conditions and common quantities stay for review. Review source excerpts, measurements and units when promoting a suggestion. The snapshot is created at planning time. Check spacing and meaning again after changing cuts.
-- `--face-model` samples 12 points, selects a single crop using the median face center, or requests containment when coverage is weak or faces compete. On full-frame 9:16 input isolated secondary detections are counted separately. No face identity or tracking. A high face can select `lower`. Override ambiguous placement after inspection.
+- `--face-model` samples 12 points, selects a single crop using the median face center, or requests containment when coverage is weak or faces compete. On full-frame 9:16 input isolated secondary detections are counted separately. This default uses a static crop. A high face can select `lower`. Override ambiguous placement after inspection.
 - `layout` is `classic` by default without face analysis. `lower` reserves a dark lower caption zone near 76% height and moves graphics below the face. The gradient can cover old subtitles in this zone. It cannot remove arbitrary burned-in text. Set `caption_position` to `bottom` with that layout. `motion` is `color`, `lift` or `underline`. Latin runs keep left-to-right reading order.
 - `--reference` infers a light accent from saturated colors and estimates pacing from candidate scene changes. It chooses motion and the minimum spacing between proposed illustrations. Check the reference sheet for flashes, large backgrounds or false cuts. Override `accent` with a readable six-digit hex value or null. Explicit `--motion` wins. No reference footage, captions or soundtrack enter the mix.
+
+## Follow a speaker
+
+Add `--follow` to `plan` or `edit` with `--face-model` for one moving presenter on wide footage. The local detector samples about five times a second, up to 300 samples. The path smooths small movements and bridges short gaps. Check `framing.follow_status` and `tracking` in the project. Each key contains an original 30 fps `frame` and a `focus_x` fraction of the available horizontal travel. The renderer maps the keys around cuts and uses the same pan for the subject mask. Set `tracking` to an empty list to restore manual framing before changing `fit`.
+
+Multiple faces, abrupt movement, prolonged loss, weak coverage or a face wider than the crop favor containment. The ordinary crop is kept for small movements and footage with no horizontal space. There is no identity recognition. Check who is visible at each turn, especially with moving cameras, busy backgrounds or long recordings.
+
+## Timing audit
+
+Use source-time marks, in seconds, for the current uncut recording. Each needs one original word ID, matching source text, and a checked start or end or both. Use one entry per ID.
+
+```json
+[{"id":"w1","text":"برای","start":0.31},{"id":"w2","text":"مثال","start":0.63,"end":0.98}]
+```
+
+```sh
+python -B scripts/pve.py timing "my-edit" --marks "marks.json" --tolerance-ms 100
+```
+
+Positive differences mean the planned boundary is late. The mean, median, 95th percentile and maximum use absolute milliseconds. The threshold is a review aid. Record which boundaries were checked and whether they were selected for known issues. Never use the same inferred timings as ground truth.
+
+`--snap-pauses` optionally trims an edge that lands inside a quiet stretch of at least 150 ms. It keeps a 15 ms cushion, skips changes over 450 ms and avoids collapsing short words. The audio itself is unchanged by this option. Normal silence and edit decisions still apply, so review cuts after planning. Original values for changed IDs are in `timing_adjustments`. Replan without the option to restore the baseline. Avoid applying this to manually approved timings.
 
 ## Anchored graphics
 
@@ -58,6 +80,22 @@ A chart requires 2–4 same-unit numeric values. Never fake an axis or add a non
 
 `backdrop` requires `fit: crop`, bottom captions, no overlapping zoom, and a local portrait model at render. Limit the title to 15 characters. Each active frame gets its own subject mask in the edited crop, behind the normal captions. Missing or unusable masks stop rendering. Inspect hair, fingers and title contrast. For a poor result remove the event or choose a regular title. The overlay and mask are temporary. `timeline.json` reports frame count and average coverage.
 
+## Board and labeled inserts
+
+A board uses a static rectangle in the original displayed frame, before horizontal reframing. It stays synchronized with the speech through cuts. The four fractions are left, top, width and height. Choose them from an uncut frame. Use a short label. Verify the rectangle through the entire event if the camera moves. For local inserts and focus rings, `label` is optional.
+
+```json
+[
+  {"kind":"board","anchor":"w4","label":"نکتهٔ روی تخته","region":[0.61,0.12,0.36,0.30],"duration":2.4},
+  {"kind":"focus","anchor":"w18","file":"assets/step.png","label":"محل ذخیره","x":0.65,"y":0.4,"duration":2}
+]
+```
+
+The lower layout places labeled details under the sampled face where possible. If there is too little space, choose a different shot, shorten the label or reposition the graphic by changing layout.
+
 ## Review
+
+Add `--phone` on render to save `phone.png` with up to four frames from the encoded video. Each is scaled to 360 by 640. The browser reports caption sizes at that width, character rate and possible collisions in `checks.json` under `phone`. Inspect flags below 14 px, above 20 characters per second, near the edges or overlapping a graphic. These are adjustable editorial decisions. A clean sheet cannot certify readability on every device. The checks do not read text already inside the video.
+
 
 Check an exported frame at each important word, the frames on both sides of each cut, plus the first and last second. Inspect mixed-direction strings, small dots, negative signs, displayed values and number units. Compare the rendered speech against the intended statement. Listen for chopped consonants, abrupt noise changes, pops and SFX masking. Review page buttons seek to each caption. Check the MP4 again after any changes. The diagnostics measure stream lengths and dimensions; they cannot judge editorial intent or spoken accuracy.
