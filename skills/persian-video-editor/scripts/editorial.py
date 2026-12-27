@@ -133,8 +133,14 @@ def describe(passage):
         labels.append("question")
     if negated(text) or any(k in {"بلکه", "اما", "دروغ", "اشتباه"} for k in keys):
         labels.append("contrast")
-    if any(k in {"اگر", "اگه", "شاید", "ممکن", "احتمالا"} for k in keys):
+    tokens = [norm(t) for t in text.split()]
+    pairs = list(zip(tokens,tokens[1:]))
+    if (any(k in {"اگر","اگه","شاید","ممکن","احتمالا","چنانچه","مگر","درصورتی","بهشرط","تاوقتی"}
+            for k in tokens) or any(p in {("در","صورتی"),("به","شرط"),("تا","وقتی")} for p in pairs)):
         labels.append("qualification")
+    # Repeated wording may be intentional. Hold the graphic and keep the speech.
+    if len(tokens)>=4 and len(tokens)%2==0 and tokens[:len(tokens)//2]==tokens[len(tokens)//2:]:
+        labels.append("repetition")
     if any(quantitative(w["text"]) for w in passage):
         labels.append("quantity")
     for label, tokens in (("example", {"مثلا", "مثال", "مثل", "نمونه", "مانند"}),
@@ -144,7 +150,7 @@ def describe(passage):
         if any(k in tokens for k in keys):
             labels.append(label)
     return dict(first=passage[0]["id"], last=passage[-1]["id"], excerpt=text, roles=labels,
-                needs_review=bool(set(labels) & {"question", "contrast", "qualification", "quantity"}))
+                needs_review=bool(set(labels) & {"question", "contrast", "qualification", "quantity","repetition"}))
 
 
 def direct(words, cuts, duration, existing, spacing=3.5):

@@ -59,6 +59,9 @@ def prepare(args):
     if info["rotation"] % 180:
         info["width"], info["height"] = info["height"], info["width"]
     cuts, flags, events = suggest(words, silence, style)
+    if not args.apply_quiet_cuts:
+        for cut in cuts:
+            cut["enabled"] = False
     origin = "supplied" if args.words else "aligned" if args.dialogue else "model"
     if origin == "model":
         uncertain, events = speech_review(raw, words, events)
@@ -86,6 +89,12 @@ def prepare(args):
     elif args.auto_cues:
         data = legacy_cues(data)
         ideas = data["ideas"]
+    data["experimental"] = [flag for flag in (
+        "asr" if args.model else None, "alignment" if args.dialogue else None,
+        "auto-cues" if args.auto_cues or args.director=="auto" else None,
+        "framing" if args.face_model else None, "follow" if args.follow else None,
+        "pause-snap" if args.snap_pauses else None, "quiet-cuts" if args.apply_quiet_cuts else None,
+        "reference" if args.reference or args.profile else None) if flag]
     data["review"] = compile_plan(data)["review"]
     if args.follow:
         print("Follow:", framing["follow_status"])
@@ -176,6 +185,8 @@ def export(args):
     data = read(root/"edit.json")
     if args.command == "render" and args.style:
         data.update(resolve(args.style, data.get("reference", {})))
+    if args.command=="render" and args.reviewed_auto:
+        data = direct_project(dict(data, transcript_source="reviewed"),"auto")
     data, plan = resolve_project(data)
     source = Path(data["source"]["path"]).resolve(strict=True)
     require(source.is_file() and file_id(source) == data["source"]["sha256"],
@@ -214,6 +225,15 @@ def export(args):
                 "Choose a global subject effect or timed subject events")
         plan["events"].insert(0, dict(kind="subject", effect=args.subject_effect, start=0.,
                                       end=plan["frames"]/FPS, fade=0., origin="render"))
+    experimental = set(data.get("experimental",[]))
+    if args.portrait_model or args.cutout or args.subject_effect:
+        experimental.add("subject")
+    if (args.command=="render" and args.reviewed_auto) or any(
+            e.get("origin") in ("director","auto-cues") for e in plan["events"]):
+        experimental.add("auto-cues")
+    if plan.get("tracking"):
+        experimental.add("follow")
+    plan["experimental"] = sorted(experimental)
     dest = root/("preview" if args.preview else "renders")
     dest.mkdir(exist_ok=True)
     require(dest.resolve().parent == root, "Unexpected output location")
@@ -224,7 +244,7 @@ def export(args):
         info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
-        write(pack/"checks.json", dict(media=info, assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
+        write(pack/"checks.json", dict(media=info, experimental=plan["experimental"], assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
                                        source_review=data.get("review", []),
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
         (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
@@ -330,6 +350,7 @@ def main():
             source_style.add_argument("--reference", type=Path, help="Measure local reference")
             source_style.add_argument("--profile", type=Path, help="Reuse saved reference measurements")
             sub.add_argument("--accent", type=color, help="Override accent with #RRGGBB")
+            sub.add_argument("--apply-quiet-cuts",action="store_true",help="Experimental. Apply the suggested quiet cuts")
             sub.add_argument("--snap-pauses", action="store_true", help="Trim word edges inside quiet pauses")
             sub.add_argument("--follow", action="store_true", help="Follow one moving speaker on wide footage")
             sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
@@ -339,6 +360,9 @@ def main():
             sub.add_argument("--motion", choices=MOTIONS)
         sub.add_argument("project", type=Path)
         sub.add_argument("--style", choices=(*STYLES,"match"), default=None if action=="render" else STYLES[0])
+        if action=="render":
+            sub.add_argument("--reviewed-auto",action="store_true",
+                             help="Experimental. Select visuals after the operator has checked the corrected wording")
         if action != "plan":
             sub.add_argument("--allow-silent", action="store_true", help="Allow intentionally silent voice with a warning")
             sub.add_argument("--phone", action="store_true", help="Save 360px caption checks and frame sheet")

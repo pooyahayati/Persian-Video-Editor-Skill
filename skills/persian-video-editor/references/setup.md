@@ -8,7 +8,7 @@
 
 ```powershell
 $trial = Join-Path $env:TEMP ("pve-" + [guid]::NewGuid())
-Expand-Archive -LiteralPath '.\persian-video-editor-0.7.0.zip' -DestinationPath $trial
+Expand-Archive -LiteralPath '.\persian-video-editor-0.9.0-beta.1.zip' -DestinationPath $trial
 Set-Location -LiteralPath (Join-Path $trial 'persian-video-editor')
 npm.cmd ci --ignore-scripts
 python -B -X utf8 scripts/pve.py doctor

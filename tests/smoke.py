@@ -54,6 +54,11 @@ def test(root):
     file = project/"edit.json"
     data = json.loads(file.read_text(encoding="utf8"))
     assert len(data["cuts"]) == 1 and data["events"] == []
+    assert data["cuts"][0]["enabled"] is False and data["experimental"] == []
+    opt = root/"quiet"
+    cli("plan",original,opt,"--words",words,"--apply-quiet-cuts")
+    explicit = json.loads((opt/"edit.json").read_text(encoding="utf8"))
+    assert explicit["cuts"][0]["enabled"] is True and "quiet-cuts" in explicit["experimental"]
     assert any(r["proposal"]["anchor"]=="w4" and r["proposal"]["value"]==2
                for r in data["review"] if "proposal" in r)
     data["cuts"] = [{"start":0,"end":.3},{"start":4.3,"end":5}]

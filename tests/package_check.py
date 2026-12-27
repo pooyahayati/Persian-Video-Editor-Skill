@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "persian-video-editor"
 SKILL = "skills/"+NAME+"/"
 SOURCE_DIR = "Persian-Video-Editor-source"
+TRIAL_DIR = "Persian-Video-Trial"
 
 
 def check(ok, message):
@@ -97,6 +98,25 @@ def verify(path, expected):
             check(z.read(name)==body,"Archive content mismatch: "+name)
 
 
+def trial_files(files, skill):
+    """Ship only blank templates and the protocol, never trial results or local projects."""
+    base = "tests/field/"
+    kit = dict(skill)
+    for name in ("START.md","field.py","measure.py"):
+        kit[name] = files[base+name]
+    for name, recipients in (("master",["master"]),("reference",["reference"]),
+                             ("votes",["votes-a","votes-b"]),("novice",["novice-a","novice-b"])):
+        path = "templates/"+name+".xlsx"
+        kit[path] = files[base+path]
+        for copy in recipients:
+            kit["trial/forms/"+copy+".xlsx"] = kit[path]
+    for name, note in (("media","محل ضبط‌های مجاز با شناسهٔ هر ضبط"),
+                       ("projects","محل پروژه‌های محلی و بازبینی خروجی‌ها"),
+                       ("records","ثبت خودکار سنجش‌ها، بدون ویرایش دستی")):
+        kit["trial/"+name+"/README.txt"] = (note+"\n").encode()
+    return {TRIAL_DIR+"/"+name:body for name,body in kit.items()}
+
+
 def build(out):
     check(not git("status","--porcelain"),"Commit the intended clean source tree before packaging")
     commit = git("rev-parse","HEAD").decode().strip()
@@ -108,6 +128,7 @@ def build(out):
                   {k.removeprefix("skills/"):v for k,v in files.items() if k.startswith(SKILL)}),
         "source": (f"Persian-Video-Editor-{version}-source.zip",
                    {SOURCE_DIR+"/"+k:v for k,v in files.items()})}
+    products["trial"] = (f"Persian-Video-Editor-{version}-trial.zip",trial_files(files,products["skill"][1]))
     result = {}
     print("Source",commit,flush=True)
     for route,(name, entries) in products.items():
@@ -121,18 +142,20 @@ def build(out):
 
 def install(products, route, target):
     """Each run starts with a new environment and an empty npm cache."""
-    # Both archives may be unpacked in the same Downloads folder on Windows.
+    # All archives may be unpacked in the same Downloads folder on Windows.
     unpacked = target/"unpacked"
-    check(NAME.casefold()!=SOURCE_DIR.casefold(),"Archive roots collide on Windows")
+    check(len({n.casefold() for n in (NAME,SOURCE_DIR,TRIAL_DIR)})==3,"Archive roots collide on Windows")
     for path in products.values():
         with ZipFile(path) as z:
             z.extractall(unpacked)
     source = unpacked/SOURCE_DIR
-    check({d.name for d in unpacked.iterdir()}=={NAME,SOURCE_DIR},"Unexpected extraction layout")
+    check({d.name for d in unpacked.iterdir()}=={NAME,SOURCE_DIR,TRIAL_DIR},"Unexpected extraction layout")
+    kit = unpacked/TRIAL_DIR
     for file in (unpacked/NAME).rglob("*"):
         if file.is_file():
             other = source/SKILL/file.relative_to(unpacked/NAME)
-            check(other.read_bytes()==file.read_bytes(),"Source and skill archives differ")
+            check(other.read_bytes()==file.read_bytes()==(kit/file.relative_to(unpacked)).read_bytes(),
+                  "Skill contents differ across packages")
     root = source
     if route=="skill":
         root = target/"نصب مستقل"
@@ -156,7 +179,13 @@ def install(products, route, target):
          "['numpy','onnxruntime','faster_whisper']))")
     call(py,"scripts/pve.py","doctor",cwd=skill)
     call(py,"-m","unittest","discover","-s","tests","-p","test_*.py")
-    for test in ("release_061.py","release_070.py","smoke.py"):
+    blank = subprocess.run([py,"field.py","report","trial"],cwd=kit,env=env,capture_output=True,timeout=60)
+    check(blank.returncode==2 and json.loads(blank.stdout)["recordings"]==0 and
+          json.loads(blank.stdout)["status"]=="pending","Field kit must start empty and pending")
+    call(npm,"ci","--ignore-scripts","--offline","--no-audit","--no-fund","--cache",target/"npm",cwd=kit/NAME)
+    call(py,"field.py","practice",target/"practice",cwd=kit)
+    print("PASS: standalone beta kit, blank report and practice render",flush=True)
+    for test in ("release_061.py","release_070.py","release_beta.py","smoke.py"):
         call(py,"tests/"+test)
     # Only the optional geometric mask fixture needs numpy.
     numpy = next(line for line in (skill/"requirements-vision.txt").read_text().splitlines()

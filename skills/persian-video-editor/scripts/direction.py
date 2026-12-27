@@ -239,7 +239,7 @@ def _direct(base, mode, spacing=None, refresh=None):
             reasons.append(caution)
         if data.get("transcript_source") not in ("supplied", "aligned", "reviewed"):
             reasons.append("verify transcript")
-        if any(role in beat["roles"] for role in ("contrast","qualification","question")):
+        if any(role in beat["roles"] for role in ("contrast","qualification","question","repetition")):
             reasons.append("preserve context")
         if negated(beat["excerpt"]) or any(k in RISK | CORRECTION for k in keys):
             reasons.append("negation or correction")

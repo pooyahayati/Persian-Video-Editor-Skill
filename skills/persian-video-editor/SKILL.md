@@ -2,7 +2,7 @@
 name: persian-video-editor
 description: Edit an existing recording of a Persian speaker into a short vertical video with original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, foreground separation, transparent cutouts and background effects, a seven-style library and reference analysis, semantic direction, educational graphics, local inserts and timed sound effects. Use for کارگردانی معنایی، تحلیل ویدیوی مرجع، جداسازی سوژه، تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
 metadata:
-  version: "0.7.0"
+  version: "0.9.0-beta.1"
 ---
 
 # Persian Video Editor
@@ -20,6 +20,12 @@ First distinguish a request to prepare the skill from a request to process a rec
 
 This package targets a single speaker and vertical delivery. For a different output geometry clarify the requested framing before cropping. Choose a stable crop, one-speaker horizontal follow, a digital punch-in or a local insert. Claim subject separation only for a verified masked render. No synthetic camera angles or NLE project exports.
 
+## Beta limits
+
+This beta is ready for supervised trials. Field accuracy, novice installation and real-phone readability are pending. Start with checked timings and stable framing when available. ASR, forced alignment, pause refinement, automatic selections and quiet cuts, reference matching, face tracking and subject effects are experimental. Enable only options needed for the requested edit. Check `experimental` and warnings in the render's `checks.json`. Report unverified output as such. Keep private recordings and filled forms outside the skill, repository and distributable archives.
+
+New plans leave proposed quiet cuts disabled. Listen first, then enable only reviewed cuts. Older projects retain their saved choices. On a working copy, check old active cuts before export. After reviewing the full corrected wording against the voice, `render --reviewed-auto` can explicitly redraft cues in the export snapshot. Keep the saved project intact. Check the actual render and each visual claim.
+
 ## Inspect and transcribe
 
 Use the paths relative to this skill folder. Keep the edit project outside the installed skill. Read [setup](references/setup.md) for missing tools or first use. Check `python -B scripts/pve.py doctor`. Prefer existing word timings verified against the source. Otherwise use a local multilingual faster-whisper model. For a checked script, mark short windows against real speech and use `--model "model-dir" --dialogue "windows.json"` for local forced alignment. Never distribute words evenly by character count. See [dialogue format](references/editing.md#reviewed-speech).
@@ -35,7 +41,7 @@ If the recognized words start or end inside clear pauses, try a separate plan wi
 
 ## Direct the edit
 
-Use [semantic direction](references/direction.md) to plan shots or redraft a project. No media is needed to run `direct`. If the request is about skill development, structure, or a plan, leave recordings alone. For a new checked transcript use `plan --director auto`. To redraft an existing project use `direct project/edit.json --mode auto --output candidate.json` and compare the files. For raw recognition use `plan --director suggest` and resolve open decisions before export. Review changes to automatic cues after caption edits or cuts in the exported snapshot. Preserve locked manual decisions and check warnings about them. Read `direction` and its source excerpts. Keep the speaker visible where a graphic adds nothing. Interpret meaning beyond the local rule set and check the whole passage for reversals.
+Use [semantic direction](references/direction.md) to plan shots or redraft a project. No media is needed to run `direct`. If the request is about skill development, structure, or a plan, leave recordings alone. For a new checked transcript with automatic shot selection requested, use `plan --director auto`. To redraft an existing project use `direct project/edit.json --mode auto --output candidate.json` and compare the files. For raw recognition use `plan --director suggest` and resolve open decisions before export. Review changes to automatic cues after caption edits or cuts in the exported snapshot. Preserve locked manual decisions and check warnings about them. Read `direction` and its source excerpts. Keep the speaker visible where a graphic adds nothing. Interpret meaning beyond the local rule set and check the whole passage for reversals.
 
 Read [timeline fields and examples](references/editing.md) before changing the project. This is the editorial step. In the legacy workflow read `beats` as a first pass over the sentences and `ideas` alongside their source excerpts. The rules miss paraphrases. Determine which claim the speaker endorses, which they dispute, and what the viewer should learn. Retain the speaker's own caveats. Use `--auto-cues` only with checked words or aligned lines. Inspect even automatically promoted ideas.
 
