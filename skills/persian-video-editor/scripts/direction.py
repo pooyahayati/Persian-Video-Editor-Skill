@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from editorial import RULES, describe, direct, passages
+from editorial import RULES, describe, direct, language_review, negated, passages
 from looks import BOOK
 from timeline import FPS, UNITS, build_timeline, norm, number, require, validate_event, validate_events
 
@@ -39,7 +39,7 @@ def catalog(rows):
         terms = [norm(t) for t in trigger.split()]
         require(all(terms), "Use nonempty visual keywords")
         result.append((terms, {k: v for k,v in cue.items()
-                              if k in ("kind","file","label","region","x","y","sound")}))
+                              if k in ("kind","file","offset","label","region","x","y","sound")}))
     return sorted(result, key=lambda row: -len(row[0]))
 
 
@@ -150,7 +150,7 @@ def reviewed_base(data):
     affected = {w["id"] for part in passages(clean["words"])
                 if any(w["id"] in changed for w in part) for w in part}
     manual, automatic, warnings = [], [], []
-    review = list(data.get("review",[]))
+    review = [r for r in data.get("review",[]) if r.get("origin") != "language"]
     old_ideas = [idea.get("proposal") for idea in data.get("ideas",[]) if not idea.get("needs_review")]
     for event in data["events"]:
         anchor = event["anchor"]
@@ -187,6 +187,7 @@ def reviewed_base(data):
             if entry not in review:
                 review.append(entry)
         manual.append(event)
+    review = language_review(clean["captions"]) + review
     return dict(data,events=manual,review=review), automatic, warnings
 
 
@@ -240,7 +241,7 @@ def _direct(base, mode, spacing=None, refresh=None):
             reasons.append("verify transcript")
         if any(role in beat["roles"] for role in ("contrast","qualification","question")):
             reasons.append("preserve context")
-        if any(k in RISK or k in CORRECTION or k.startswith(("نمی","نباید","نفرست","نکن","نذار","نخواه","نخور","نگیر","نباش","نرو","ندار")) for k in keys):
+        if negated(beat["excerpt"]) or any(k in RISK | CORRECTION for k in keys):
             reasons.append("negation or correction")
         if "quantity" in beat["roles"] and (intent != "procedure" or
                 any(any(c.isdigit() for c in k) and j != offset+1 for j,k in enumerate(keys))

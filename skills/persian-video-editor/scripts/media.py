@@ -1,33 +1,21 @@
 """Local media and audio operations. Time intervals are half-open."""
 import array
-import hashlib
 import json
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import random
 import re
-import subprocess
 import sys
 import wave
 
+from assets import STILLS, stage
+from media_tools import file_id, run
 from looks import checked_profile, enrich
 from timeline import FPS, require
 from vision import MASK_HEIGHT, MASK_WIDTH, matte_frames, window
 
 HERE = Path(__file__).resolve().parent
 SR = 48000
-
-
-def run(cmd, timeout=1800):
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
-    if proc.returncode:
-        raise ValueError(f"{cmd[0]} failed: {proc.stderr.decode('utf-8','replace')[-1600:]}")
-    return proc
-
-
-def file_id(path):
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def probe(path, require_audio=True):
@@ -106,14 +94,23 @@ def extract(path, wav, track=0):
     return [(float(a), float(b)) for a, b in zip(starts, ends)]
 
 
-def recognize(wav, path, dialogue=None):
+def speech_model(path):
     try:
         from faster_whisper import WhisperModel
     except ImportError as ex:
         raise ValueError("Install requirements-asr.txt or use --words") from ex
     require(path.is_dir(), "Provide --model with a local multilingual model directory")
+    # A missing tokenizer would otherwise trigger a provider lookup.
+    require(all((path/name).is_file() for name in ("model.bin","config.json","tokenizer.json")),
+            "Incomplete local speech model. Check model.bin, config.json and tokenizer.json")
     model = WhisperModel(str(path.resolve()), device="cpu", compute_type="int8",
                          local_files_only=True)
+    require(model.model.is_multilingual, "The speech model must support Persian")
+    return model
+
+
+def recognize(wav, path, dialogue=None):
+    model = speech_model(path)
     # FFmpeg already decoded 16 kHz mono PCM. Pass its exact samples, avoiding
     # a second decode and a version-sensitive av.open(metadata_errors=...) call.
     import numpy as np
@@ -400,6 +397,7 @@ def check_voice(source, plan, work):
 
 
 def render(source, folder, plan, work, width, out, portrait_model=None):
+    staged = stage(folder, plan, work)
     height = width * 16 // 9
     seconds = plan["frames"] / FPS
     keeps = plan["keeps"]
@@ -455,15 +453,15 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                 x, y, rw, rh = e["region"]
                 feed = f"[detail{i}]crop=iw*{rw}:ih*{rh}:iw*{x}:ih*{y},"
             else:
-                rel = Path(e["file"])
-                media = (folder / rel).resolve()
-                require(not rel.is_absolute() and media.is_relative_to(folder) and media.is_file()
-                        and media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"),
-                        "Use a project-local picture or video")
-                if media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                    cmd.extend(["-loop", "1", "-framerate", str(FPS)])
-                cmd.extend(["-t", str(end-start), "-i", str(media)])
-                feed = f"[{first_insert+inserts}:v:0]setpts=PTS-STARTPTS+{start}/TB,"
+                media = staged[PureWindowsPath(e["file"]).as_posix()]
+                cmd.extend(["-i", str(media)])
+                first, stop = window(e)
+                offset = round(e.get("offset",0)*FPS)
+                pad = ",tpad=stop_mode=clone:stop=-1" if media.suffix in STILLS else ""
+                feed = (f"[{first_insert+inserts}:V:0]setpts=PTS-STARTPTS,fps={FPS}{pad},"
+                        f"trim=start_frame={offset}:end_frame={offset+stop-first},"
+                        f"setpts=(N+{first})/({FPS}*TB),")
+                active = f"gte(n,{first})*lt(n,{stop})"
                 inserts += 1
             box = e["box"]
             w, h = 2*round(width*box["w"]/2160), 2*round(height*box["h"]/3840)

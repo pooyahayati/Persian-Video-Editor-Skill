@@ -51,9 +51,27 @@ Use source-time marks, in seconds, for the current uncut recording. Each needs o
 python -B scripts/pve.py timing "my-edit" --marks "marks.json" --tolerance-ms 100
 ```
 
-Positive differences mean the planned boundary is late. The mean, median, 95th percentile and maximum use absolute milliseconds. The threshold is a review aid. Record which boundaries were checked and whether they were selected for known issues. Never use the same inferred timings as ground truth.
+Positive differences mean the planned boundary is late. The mean, median, 95th percentile and maximum use absolute milliseconds. The default command reports deviations without failing. A reference mismatch always fails, including wrong signs, decimal points or units. Persian, Arabic and ASCII digits, the two decimal points and the two minus glyphs are compared consistently.
+
+For an enforceable threshold, add `--strict --min-coverage 0.9`. This example needs at least 90% of the original word IDs. Strict mode defaults to full word coverage. Each unique ID with at least one checked boundary counts once. `boundary_coverage` separately shows the fraction of all possible edges. The JSON report includes `passed`. The process exits with 2 for a strict miss, 1 for invalid reference data and 0 for a valid measurement outside strict mode. Record which boundaries were checked and whether they were selected for known issues. Never use the same inferred timings as ground truth.
 
 `--snap-pauses` optionally trims an edge that lands inside a quiet stretch of at least 150 ms. It keeps a 15 ms cushion, skips changes over 450 ms and avoids collapsing short words. The audio itself is unchanged by this option. Normal silence and edit decisions still apply, so review cuts after planning. Original values for changed IDs are in `timing_adjustments`. Replan without the option to restore the baseline. Avoid applying this to manually approved timings.
+
+## Mixed text and uncertainty
+
+Technical names and adjacent versions, such as `Visual Studio 2022` and `Python 3.12`, retain their recorded digits and run direction. Ordinary standalone digits in Persian prose are localized. Authored corrections keep their spelling and digits. Confirm ambiguous version, unit and punctuation boundaries against the recording. `origin: language` review items point to likely missing half-spaces, punctuation issues or negation. These rules are conservative hints. They never authorize rewriting speech. Check the effective captions and phone sample after any correction.
+
+## Local insert manifest
+
+For each project-local `inset` or `focus`, including older projects, first place the authorized file in the project and register its actual permission. Run from the skill folder. Paths after the project argument are relative to the project. Register files together only if they share the same usage basis.
+
+```sh
+python -B scripts/pve.py assets "my-edit" "assets/demo.mp4" "assets/button.png" --license "Recorded by the project owner for this lesson"
+```
+
+The example note must be replaced with accurate information. No permission is inferred or verified automatically. `assets.json` pins the SHA-256, license note, type and usable duration on the output frame grid. Stills have no intrinsic duration. Use a fresh filename and register it again when replacing an insert. The editor rejects a changed file, missing registration, invalid offsets and short videos before composition. The original source and root edit are never rewritten. No extra entry is needed for a `board` cropped from the pinned source.
+
+An optional `offset` in seconds selects a position in the muted clip, rounded to the closest 30 fps frame. Leave enough footage through the last requested frame. A preview also checks the untruncated length of each insert it shows. `checks.json` and `timeline.json` list the verified files, offsets and output intervals for this run. Keep both project files and the original media together.
 
 ## Anchored graphics
 
@@ -76,7 +94,7 @@ Examples for different projects (choose real IDs, timings, evidence and local fi
 ]
 ```
 
-A chart requires 2–4 same-unit numeric values. Never fake an axis or add a nonzero floor. Enter negative values as numbers. A comparison uses right then left reading order. An inset plays from its first frame, muted. Trim or prepare the evidenced segment before adding it. Supply enough source duration. The focus ring uses fractions of the padded insert rectangle, measured from its top left. Stills are held; videos stop at their end. Use only local media inside the project, no web links. Available icons are `clock`, `search`, `bolt`, `steps`, `note`, `mail`, `tools` and `compare`. Optional sound names are `click`, `pop`, `swish`, `tick`, `tap` and `paper`.
+A chart requires 2–4 same-unit numeric values. Never fake an axis or add a nonzero floor. Enter negative values as numbers. A comparison uses right then left reading order. An inset defaults to the first frame and is muted. Check the [registered clip](#local-insert-manifest) and duration. The focus ring uses fractions of the padded insert rectangle, measured from its top left. Stills are held. A short video requires an edit before rendering. Use only local media inside the project, no web links. Available icons are `clock`, `search`, `bolt`, `steps`, `note`, `mail`, `tools` and `compare`. Optional sound names are `click`, `pop`, `swish`, `tick`, `tap` and `paper`.
 
 `backdrop` requires `fit: crop`, bottom captions, no overlapping zoom, and a local portrait model at render. Limit the title to 15 characters. Each active frame gets its own subject mask in the edited crop, behind the normal captions. Missing or unusable masks stop rendering. Inspect hair, fingers and title contrast. For a poor result remove the event or choose a regular title. The overlay and mask are temporary. `timeline.json` reports frame count and average coverage.
 

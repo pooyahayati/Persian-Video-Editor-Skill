@@ -13,7 +13,7 @@ from direction import direct_project, legacy_cues, resolve_project
 from editorial import direct
 from looks import BOOK, MOTIONS, checked_profile, color, resolve
 from media import (HERE, SILENCE_DB, analyze_reference, choose_audio, extract, file_id,
-                   inspect_video, probe, recognize, render, run)
+                   inspect_video, peak_db, probe, recognize, render, run)
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
 from timeline import FPS, STYLES, SUBJECT_FX, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
@@ -86,7 +86,7 @@ def prepare(args):
     elif args.auto_cues:
         data = legacy_cues(data)
         ideas = data["ideas"]
-    compile_plan(data)
+    data["review"] = compile_plan(data)["review"]
     if args.follow:
         print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
@@ -96,7 +96,7 @@ def prepare(args):
         return
     held = sum(x["needs_review"] for x in ideas)
     print(f"{folder/'edit.json'} | {len(words)} words, {len(cuts)} quiet gaps, "
-          f"{len(flags)} transcript flags, {len(ideas)} cue ideas ({held} sensitive)")
+          f"{len(data['review'])} transcript flags, {len(ideas)} cue ideas ({held} sensitive)")
 
 
 def direct_text(args):
@@ -133,7 +133,9 @@ def preview(plan, seconds):
             break
         keeps.append({**span, "stop":min(span["stop"], span["first"]+frames-span["dest"])})
     def clip(rows):
-        return [{**c, "end":min(c["end"], end)} for c in rows if c["start"] < end]
+        return [{**c, "end":min(c["end"], end),
+                 **({"full_end":c["end"]} if c.get("kind") in ("inset","focus") else {})}
+                for c in rows if c["start"] < end]
     groups = clip(plan["captions"])
     for g in groups:
         g["words"] = clip(g["words"])
@@ -222,7 +224,7 @@ def export(args):
         info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
-        write(pack/"checks.json", dict(media=info, audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
+        write(pack/"checks.json", dict(media=info, assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
                                        source_review=data.get("review", []),
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
         (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
@@ -238,8 +240,36 @@ def doctor(args):
     for tool in ("node", "ffmpeg", "ffprobe"):
         require(shutil.which(tool), f"Missing {tool}")
         print(tool, shutil.which(tool))
-    print(run(["node", str(HERE/"overlay.mjs"), "--doctor"]).stdout.decode("utf8"))
-    require((HERE.parent/"assets/Vazirmatn-VF.woff2").is_file(), "Bundled font not found")
+    # Use the shipped overlay, local font and real encoders, even without models.
+    with tempfile.TemporaryDirectory() as d:
+        movie, output = Path(d)/"font.mov", Path(d)/"proof.mp4"
+        print(run(["node",str(HERE/"overlay.mjs"),"--doctor",str(movie)],timeout=60).stdout.decode("utf8"))
+        script = Path(d)/"filters.txt"
+        script.write_text(
+            "[0:v]fps=30,scale=360:640,crop=360:640,gblur=sigma=1[base];"
+            "[base][1:v]overlay=eof_action=pass,format=yuv420p[out];"
+            "[2:a]aresample=48000:async=1:first_pts=0,silencedetect=n=-36dB:d=0.1,asplit[main][key];"
+            "[3:a][key]sidechaincompress[fx];"
+            "[main][fx]amix=inputs=2:duration=first,loudnorm,aresample=48000[mix]",
+            encoding="utf8")
+        run(["ffmpeg","-v","error","-nostdin","-f","lavfi","-i","color=black:s=360x640:r=30:d=0.2",
+             "-i",str(movie),"-f","lavfi","-i","sine=frequency=600:duration=1",
+             "-f","lavfi","-i","sine=frequency=300:duration=1","-/filter_complex",str(script),
+             "-map","[out]","-map","[mix]","-c:v","libx264","-c:a","aac",str(output)],timeout=35)
+        info = probe(output)
+        pixels = run(["ffmpeg","-v","error","-i",str(output),"-frames:v","1","-pix_fmt","gray",
+                      "-f","rawvideo","-"],timeout=15).stdout
+        require(info["width"]==360 and pixels and max(pixels)>150 and peak_db(output)>SILENCE_DB,
+                "خروجی آزمایشی فاقد زیرنویس یا صدا است.")
+        print("libx264, aac, qtrle and filters verified")
+    if args.model:
+        from media import speech_model
+        model = speech_model(args.model)
+        import numpy as np
+        segments, _ = model.transcribe(np.zeros(16000,dtype=np.float32),language="fa",beam_size=1,
+                                       vad_filter=False,word_timestamps=True)
+        list(segments)  # transcribe is lazy, so force local inference
+        print("Multilingual ASR inference ready")
     from importlib.util import find_spec
     print("Vision runtime installed" if find_spec("onnxruntime") and find_spec("numpy")
           else "Install optional vision runtime for --face-model and --portrait-model")
@@ -258,8 +288,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("doctor")
+    check.add_argument("--model",type=Path,help="Verify local multilingual speech model on synthetic silence")
     check.add_argument("--face-model",type=Path)
     check.add_argument("--portrait-model",type=Path)
+    assets = commands.add_parser("assets", help="Register project-local insert files and usage rights")
+    assets.add_argument("project", type=Path)
+    assets.add_argument("files", nargs="+")
+    assets.add_argument("--license", required=True, help="Record the actual usage permission or provenance")
     commands.add_parser("styles", help="List local presets as JSON")
     reference = commands.add_parser("reference", help="Measure the style of a local reference clip")
     reference.add_argument("video", type=Path)
@@ -280,6 +315,8 @@ def main():
     timing.add_argument("project", type=Path)
     timing.add_argument("--marks", type=Path, required=True)
     timing.add_argument("--tolerance-ms", type=float, default=100)
+    timing.add_argument("--strict", action="store_true", help="Exit 2 on insufficient coverage or late/early marks")
+    timing.add_argument("--min-coverage", type=float, help="Fraction of source words checked, default 1 in strict mode")
     for action in ("plan", "render", "edit"):
         sub = commands.add_parser(action)
         if action != "render":
@@ -311,6 +348,9 @@ def main():
             sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
             sub.add_argument("--width", type=int, choices=[360,540,720,1080], default=1080)
     args = parser.parse_args()
+    if args.command == "assets":
+        from assets import register
+        print(register(args.project.resolve(strict=True),args.files,args.license))
     if args.command == "doctor":
         doctor(args)
     if args.command == "styles":
@@ -328,10 +368,15 @@ def main():
         marks = read(args.marks)
         require(isinstance(marks, list), "Expected a list of reference marks")
         for m in marks:
+            require(isinstance(m, dict), "Each mark must be an object")
             for edge in ("start", "end"):
                 if edge in m:
                     require(number(m[edge]) and m[edge] <= data["source"]["duration"], "Mark outside source")
-        print(json.dumps(compare(data["words"], marks, args.tolerance_ms), indent=2))
+        minimum = args.min_coverage if args.min_coverage is not None else (1 if args.strict else 0)
+        report = compare(data["words"], marks, args.tolerance_ms, minimum)
+        print(json.dumps(report, indent=2))
+        if args.strict and not report["passed"]:
+            sys.exit(2)
     if args.command == "inspect":
         inspect_video(args.video, args.directory.resolve())
     if args.command in ("plan","edit"):

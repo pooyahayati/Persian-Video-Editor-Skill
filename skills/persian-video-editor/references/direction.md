@@ -20,7 +20,7 @@ The engine uses contextual Persian patterns and a bounded cue budget. It does no
 
 ## Visual matches
 
-Provide an array of rules in `visuals.json`. A longer whole phrase takes precedence. Event types are `focus`, `inset` and `board`. Only choose actual assets inside the project. Existence and containment are checked at render. Direction never imports a file or follows a web link.
+Provide an array of rules in `visuals.json`. A longer whole phrase takes precedence. Event types are `focus`, `inset` and `board`. Only choose actual assets inside the project. Register [project-local inserts](editing.md#local-insert-manifest) and their permission before rendering. Existence, containment, duration and content are checked again at render. Direction never imports a file or follows a web link.
 
 ```json
 [

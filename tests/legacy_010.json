@@ -1,0 +1,109 @@
+[
+  {
+    "schema": 1,
+    "source": {
+      "duration": 3,
+      "width": 180,
+      "height": 320,
+      "fps": "30/1",
+      "rotation": 0,
+      "audio_seconds": 3,
+      "video_seconds": 3,
+      "path": "SOURCE",
+      "sha256": "DIGEST"
+    },
+    "style": "educational",
+    "fit": "crop",
+    "focus_x": 0.5,
+    "caption_position": "bottom",
+    "cuts": [],
+    "corrections": [],
+    "transcript_source": "supplied",
+    "review": [],
+    "words": [
+      {
+        "id": "w1",
+        "text": "این",
+        "start": 0.2,
+        "end": 0.56
+      },
+      {
+        "id": "w2",
+        "text": "یک",
+        "start": 0.6000000000000001,
+        "end": 0.9600000000000001
+      },
+      {
+        "id": "w3",
+        "text": "نمونه",
+        "start": 1,
+        "end": 1.36
+      },
+      {
+        "id": "w4",
+        "text": "است.",
+        "start": 1.4000000000000001,
+        "end": 1.7600000000000002
+      }
+    ],
+    "events": []
+  },
+  {
+    "schema": 1,
+    "source": {
+      "duration": 3,
+      "width": 180,
+      "height": 320,
+      "fps": "30/1",
+      "rotation": 0,
+      "audio_seconds": 3,
+      "video_seconds": 3,
+      "path": "SOURCE",
+      "sha256": "DIGEST"
+    },
+    "style": "educational",
+    "fit": "crop",
+    "focus_x": 0.5,
+    "caption_position": "bottom",
+    "cuts": [],
+    "corrections": [],
+    "transcript_source": "supplied",
+    "review": [],
+    "words": [
+      {
+        "id": "w1",
+        "text": "قیمت",
+        "start": 0.2,
+        "end": 0.56
+      },
+      {
+        "id": "w2",
+        "text": "۱۵",
+        "start": 0.6000000000000001,
+        "end": 0.9600000000000001
+      },
+      {
+        "id": "w3",
+        "text": "تومان",
+        "start": 1,
+        "end": 1.36
+      },
+      {
+        "id": "w4",
+        "text": "نبود.",
+        "start": 1.4000000000000001,
+        "end": 1.7600000000000002
+      }
+    ],
+    "events": [
+      {
+        "kind": "stat",
+        "anchor": "w2",
+        "title": "تومان",
+        "value": 15,
+        "duration": 1.5,
+        "sound": "pop"
+      }
+    ]
+  }
+]

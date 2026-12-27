@@ -103,6 +103,7 @@ def test(root):
     # two layouts. Check the browser's measurements and the decoded picture.
     call("ffmpeg","-v","error","-f","lavfi","-i","color=c=0xb82e5a:s=300x136",
          "-frames:v","1",project/"نمونه.png")
+    cli("assets",project,"نمونه.png","--license","Generated for this test")
     data["events"] = [dict(kind="focus",anchor="w1",file="نمونه.png",duration=.9,
                             x=.5,y=.52,label="جای دکمه")]
     data["phrases"] = [["w1"],["w2","w3"],["w4","w5"]]

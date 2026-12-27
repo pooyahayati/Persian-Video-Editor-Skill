@@ -1,22 +1,26 @@
 // Transparent, deterministic overlay. The page has no network access or file URL.
 import {spawn} from "node:child_process";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
-import {dirname,join} from "node:path";
+import {dirname,join,isAbsolute} from "node:path";
 import {once} from "node:events";
 import puppeteer from "puppeteer-core";
 
 const [input, output] = process.argv.slice(2);
 
-const chrome = [
-  process.env.PVE_CHROME, process.env.CHROME_PATH,
+const chrome = process.env.PVE_CHROME || process.env.CHROME_PATH || [
   ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
      .filter(Boolean).flatMap(root => [root+"/Google/Chrome/Application/chrome.exe",root+"/Microsoft/Edge/Application/msedge.exe"]),
   "/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ].find(x => x && existsSync(x));
-if (!chrome) throw Error("Set PVE_CHROME to the full path of Chrome or Edge");
-if (input === "--doctor") { console.log(chrome); process.exit(0); }
-const plan = JSON.parse(readFileSync(input, "utf8"));
+if (!chrome || !isAbsolute(chrome) || !existsSync(chrome) ||
+    (process.platform==="win32" && !/\.exe$/i.test(chrome)))
+  throw Error("Set PVE_CHROME to a valid Chrome or Edge executable");
+const diagnostic=input==="--doctor";
+const plan = diagnostic ? {
+  width:360,height:640,frames:6,fps:30,events:[],style:"educational",position:"bottom",
+  layout:"classic",motion:"color",captions:[{start:0,end:.2,words:[{text:"آزمون فارسی",start:0,end:.2}]}]
+} : JSON.parse(readFileSync(input, "utf8"));
 const font = readFileSync(new URL("../assets/Vazirmatn-VF.woff2",import.meta.url)).toString("base64");
 const css = readFileSync(new URL("overlay.css",import.meta.url),"utf8");
 const browser = await puppeteer.launch({executablePath:chrome, headless:true, pipe:true,
@@ -27,6 +31,8 @@ async function setup(p, face) {
   await font.load();
   document.fonts.add(font);
   await document.fonts.ready;
+  if (font.status!=="loaded" || !document.fonts.check("750 56px Vazir","آزمون فارسی"))
+    throw Error("Vazirmatn failed to load");
   document.body.className = [p.style,p.position,p.layout,p.motion].join(" ");
   if(p.accent) document.querySelector("main").style.setProperty("--color",p.accent);
   document.querySelector("main").style.transform = "scale("+(p.width/1080)+")";
@@ -131,7 +137,7 @@ async function setup(p, face) {
     if(panel.scrollWidth>panel.clientWidth+1 || panel.offsetHeight>540)
       throw Error("Graphic exceeds safe area: shorten text");
   }
-  const stats={width:360,height:640,captions:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
+  const stats={width:360,height:640,captions:0,ltr_runs:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
   const seen=new Set();
   window.phoneReport=()=>stats;
   function assess(group, event, frame) {
@@ -147,6 +153,19 @@ async function setup(p, face) {
     };
     if(group!==prevGroup) {
       stats.captions++;
+      const boxes=[...captions.querySelectorAll(".word")];
+      if(boxes.length!==group.words.length || boxes.some((box,i)=>box.textContent!==group.words[i].text))
+        flag("caption content");
+      let previous;
+      for(const [i,box] of boxes.entries()) {
+        if(!group.words[i].ltr) { previous=null; continue; }
+        if(!previous) stats.ltr_runs++;
+        const rect=box.getBoundingClientRect();
+        if(getComputedStyle(box).direction!=="ltr" ||
+           (previous && Math.abs(rect.top-previous.top)<1 && rect.left<previous.right-1))
+          flag("technical token order");
+        previous=rect;
+      }
       stats.min_font_px=Math.min(stats.min_font_px??px,px);
       stats.peak_chars_per_sec=Math.max(stats.peak_chars_per_sec,rate);
       if(px<14) flag("small text");
@@ -182,7 +201,7 @@ async function setup(p, face) {
       captions.replaceChildren();
       captions.hidden=!group;
       if(group) {
-        const latin=w=>/[a-z]/i.test(w.text)&&!/[\u0600-\u06ff]/.test(w.text);
+        const latin=w=>w.ltr===true;
         const english=group.words.every(latin);
         captions.style.direction=english?"ltr":"rtl";
         let run;
@@ -221,8 +240,9 @@ try {
   await page.setContent('<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8">'+
     '<style>'+css+'</style><body><main><div id="visual"></div><div id="caption" hidden></div></main></body></html>');
   await page.evaluate(setup, plan, font);
+  if (diagnostic) console.log(await browser.version(),"Vazirmatn",chrome);
   encoder=spawn("ffmpeg",["-nostdin","-v","error","-f","image2pipe","-c:v","png",
-    "-r",String(plan.fps),"-i","pipe:0","-c:v","qtrle","-pix_fmt","argb",output],
+    "-r",String(plan.fps),"-i","pipe:0","-c:v","qtrle","-pix_fmt","argb",...(output?[output]:["-f","null","-"])],
     {stdio:["pipe","ignore","inherit"],windowsHide:true});
   const done=once(encoder,"close");
   let png;

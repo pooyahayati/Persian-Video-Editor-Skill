@@ -1,4 +1,46 @@
-# Local setup
+# راه‌اندازی در ویندوز
+
+پیش‌نیازهای مشترک، پایتون نسخهٔ ۳٫۱۱ یا بالاتر، محیط `Node.js` از ۲۲٫۱۲ به همراه `npm`، مرورگر کروم یا اج و ابزارهای `FFmpeg` و `FFprobe` نسخهٔ ۸ یا بالاتر هستند. آزمون بسته روی پایتون ۳٫۱۲ و محیط `Node.js` نسخهٔ ۲۴ اجرا می‌شود. نصب وابستگی‌ها به اینترنت نیاز دارد. مسیر هر پروژهٔ تدوین را بیرون از پوشهٔ مهارت انتخاب کنید.
+
+## نصب از بستهٔ مهارت
+
+بستهٔ کوچک مهارت را در پوشه‌ای تازه باز کنید. اگر از قبل نسخه‌ای نصب شده، ابتدا نسخهٔ تازه را در پوشهٔ آزمایشی بررسی و نسخهٔ قبلی را حفظ کنید. در نمونهٔ زیر از پوشهٔ دریافت فایل شروع می‌کنید. فرمان‌ها نصب فعال را تغییر نمی‌دهند.
+
+```powershell
+$trial = Join-Path $env:TEMP ("pve-" + [guid]::NewGuid())
+Expand-Archive -LiteralPath '.\persian-video-editor-0.7.0.zip' -DestinationPath $trial
+Set-Location -LiteralPath (Join-Path $trial 'persian-video-editor')
+npm.cmd ci --ignore-scripts
+python -B -X utf8 scripts/pve.py doctor
+```
+
+برای نصب تازه در کدکس، کل پوشهٔ آزمایش‌شده را با نام `persian-video-editor` در مسیر مهارت‌ها قرار دهید. مسیر پیش‌فرض در ویندوز `$HOME\.codex\skills` است. در صورت وجود پوشهٔ هم‌نام روی آن کپی نکنید. پس از انتقال، بررسی محیط را از مقصد اجرا و نشست کدکس را تازه کنید.
+
+## نصب از مخزن یا بستهٔ کد منبع
+
+وارد ریشه‌ای شوید که فایل راهنما، پوشهٔ مهارت‌ها و آزمون‌ها کنار هم قرار دارند. در بستهٔ کد منبع نام این پوشه `Persian-Video-Editor` است. از ثبت متناظر با نسخهٔ مدنظر استفاده کنید.
+
+```powershell
+Set-Location -LiteralPath '.\skills\persian-video-editor'
+npm.cmd ci --ignore-scripts
+python -B -X utf8 scripts/pve.py doctor
+```
+
+در هر دو روش، بررسی محیط باید مرورگر را باز کند، قلم وزیرمتن را بارگذاری کند و روی یک ورودی ساختگی، زیرنویس و صدا را رمزگذاری و دوباره بخواند. مسیر صریح اشتباه باعث توقف می‌شود. برای رفع خطای مرورگر مسیر واقعی دستگاه را جایگزین کنید.
+
+```powershell
+$env:PVE_CHROME = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+python -B -X utf8 scripts/pve.py doctor
+```
+
+برای تدوین با متن زمان‌دار، مدل لازم نیست. فقط مسیر مدل‌های موجود و موردنیاز را بدهید. آزمون گفتار از سکوت ساختگی و آزمون تصویر از آرایهٔ عددی استفاده می‌کند. این بررسی کیفیت تشخیص گفتار و مرز سوژه را نمی‌سنجد.
+
+```powershell
+python -B -X utf8 scripts/pve.py doctor --model "D:/models/small"
+python -B -X utf8 scripts/pve.py doctor --face-model "D:/models/face.onnx" --portrait-model "D:/models/portrait.onnx"
+```
+
+## Local setup
 
 Run these commands from the installed skill directory, not the media project. Use a separate working directory for each film. If the skill folder is read-only, copy the complete skill to a writable working location first. Do not mix the three upstream projects' installation scripts.
 

@@ -3,6 +3,7 @@ from array import array
 import math
 from statistics import median
 import sys
+import unicodedata
 import wave
 
 from timeline import norm, number, require
@@ -52,7 +53,18 @@ def refine(words, pauses):
     return updates
 
 
-def compare(words, marks, tolerance_ms):
+def reference_key(text):
+    """Match glyph variants without erasing significant numeric punctuation or units."""
+    if not any(c.isdecimal() for c in text):
+        return norm(text)
+    text = unicodedata.normalize("NFC", text).strip().translate(
+        str.maketrans("يك−٫٪", "یک-.%"))
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c
+                   for c in " ".join(text.split())).strip("،؛!؟")
+
+
+def compare(words, marks, tolerance_ms, min_coverage=0):
+    require(number(min_coverage) and 0 <= min_coverage <= 1, "Use --min-coverage between 0 and 1")
     require(number(tolerance_ms) and tolerance_ms >= 0, "Invalid tolerance")
     require(isinstance(marks, list) and marks, "Supply one or more checked word marks")
     known = {w["id"]: w for w in words}
@@ -64,7 +76,7 @@ def compare(words, marks, tolerance_ms):
         seen.add(anchor)
         word = known[anchor]
         require(isinstance(mark["text"], str) and norm(mark["text"])
-                and norm(word["text"]) == norm(mark["text"]), f"Reference text mismatch at {anchor}")
+                and reference_key(word["text"]) == reference_key(mark["text"]), f"Reference text mismatch at {anchor}")
         require("start" in mark or "end" in mark, "Missing reference boundary")
         if "start" in mark and "end" in mark:
             require(number(mark["start"]) and number(mark["end"]) and mark["start"] < mark["end"],
@@ -77,8 +89,12 @@ def compare(words, marks, tolerance_ms):
             delta = round(1000*(word[edge]-t), 3)
             errors.append(dict(id=anchor, edge=edge, delta_ms=delta, over=abs(delta)>tolerance_ms))
     absolute = sorted(abs(x["delta_ms"]) for x in errors)
-    return dict(words_checked=len(seen), source_words=len(words), boundaries=len(errors),
-                tolerance_ms=tolerance_ms, over_tolerance=sum(x["over"] for x in errors),
+    coverage = len(seen)/len(words)
+    over = sum(x["over"] for x in errors)
+    return dict(coverage=coverage, boundary_coverage=len(errors)/(2*len(words)),
+                min_coverage=min_coverage, passed=not over and coverage >= min_coverage,
+                words_checked=len(seen), source_words=len(words), boundaries=len(errors),
+                tolerance_ms=tolerance_ms, over_tolerance=over,
                 mean_abs_ms=round(sum(absolute)/len(absolute), 2), median_abs_ms=median(absolute),
                 p95_abs_ms=absolute[math.ceil(.95*len(errors))-1], worst_abs_ms=absolute[-1],
                 measurements=errors)

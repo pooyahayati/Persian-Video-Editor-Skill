@@ -27,6 +27,29 @@ def norm(text):
                    if c.isalnum())
 
 
+def latin_token(text):
+    return bool(re.search("[a-zA-Z]", text) and not re.search(r"[\u0621-\u063a\u0641-\u064aپچژگکی]", text))
+
+
+def format_tokens(words, locked=()):
+    """Attach direction after cuts and again after authored corrections."""
+    for i, word in enumerate(words):
+        text = word["text"]
+        before = words[i-1] if i else None
+        after = words[i+1] if i+1 < len(words) else None
+        group = word.get("group", word.get("segment"))
+        version = (before and before.get("ltr")
+                   and before.get("group", before.get("segment")) == group
+                   and not before["text"].endswith(ENDING)
+                   and word["start"]-before["end"] <= .42
+                   and re.fullmatch(r"[0-9]+(?:[.][0-9]+)*[،؛؟.,!?]?", text)
+                   and not (after and norm(after["text"]) in UNITS))
+        if latin_token(text) or version:
+            word["ltr"] = True
+        elif i not in locked:
+            word["text"] = display(text)
+
+
 def display(text):
     # Keep model identifiers, versions and URL digits as recorded.
     text = text.translate(str.maketrans("يك", "یک"))
@@ -169,14 +192,15 @@ def keep_map(cuts, words, duration):
                              and point in (round(cut["start"]*FPS),round(cut["end"]*FPS)))
                 raise ValueError(f"cuts[{index}] از میان واژهٔ {wid} می‌گذرد. مرز برش را به مکث منتقل کنید.")
             shift = (seg["first"] - seg["dest"]) / FPS
-            mapped.append(dict(id=wid, group=k, text=display(w["text"]),
+            mapped.append(dict(id=wid, group=k, text=w["text"],
                                start=round(a-shift, 6), end=round(min(out/FPS, b-shift), 6)))
             break
     require(mapped, "cuts همهٔ واژه‌ها را حذف می‌کند.")
+    format_tokens(mapped)
     return keep, mapped, out
 
 
-def captions(words, replacements, style):
+def captions(words, replacements, style, originals=None):
     # Group only adjacent retained IDs; allow e.g. three spoken letters -> one label.
     by_id = {w["id"]: i for i, w in enumerate(words)}
     merges, used = {}, set()
@@ -191,22 +215,44 @@ def captions(words, replacements, style):
         require(isinstance(rep["text"], str) and rep["text"].strip(), "Empty caption replacement")
         merges[i] = (len(chunk), rep["text"].strip())
         used.update(ids)
-    rows, line = [], []
+    items, locked = [], set()
     i = 0
     while i < len(words):
         w = words[i]
         count, label = merges.get(i, (1, w["text"]))
+        if i in merges:
+            locked.add(len(items))
+        elif originals:
+            label = originals[w["id"]]
         part = words[i:i+count]
         item = dict(text=label, start=w["start"], end=part[-1]["end"],
                     ids=[p["id"] for p in part], segment=w["group"])
-        if line and (words[i-1]["group"] != w["group"] or line[-1]["text"].endswith(ENDING)
+        items.append(item)
+        i += count
+    format_tokens(items, locked)
+    rows, line = [], []
+    i = 0
+    while i < len(items):
+        item = items[i]
+        # Keep a short product name and its version in the same caption.
+        chunk = [item]
+        length = len(item["text"])
+        i += 1
+        while i<len(items) and item.get("ltr") and items[i].get("ltr"):
+            prev, nxt = chunk[-1], items[i]
+            if (length+len(nxt["text"])+1>29 or prev["segment"]!=nxt["segment"] or prev["text"].endswith(ENDING)
+                    or nxt["start"]-prev["end"]>.42):
+                break
+            length += len(nxt["text"])+1
+            chunk.append(nxt)
+            i += 1
+        if line and (line[-1]["segment"] != item["segment"] or line[-1]["text"].endswith(ENDING)
                      or item["start"] - line[-1]["end"] > .42
-                     or len(line) >= BOOK[style]["words"]
-                     or sum(len(t["text"]) + 1 for t in line) + len(label) > 29):
+                     or len(line)+len(chunk) > BOOK[style]["words"]
+                     or sum(len(t["text"]) + 1 for t in line) + length > 29):
             rows.append(line)
             line = []
-        line.append(item)
-        i += count
+        line.extend(chunk)
     rows.append(line)
     return [dict(start=g[0]["start"], end=g[-1]["end"], words=g) for g in rows]
 
@@ -272,6 +318,8 @@ def validate_event(e):
             require(e.get("label"), "Board needs a label")
         else:
             require(isinstance(e.get("file"), str) and e["file"], "Use a local still or video")
+            require(number(e.get("offset",0)) and e.get("offset",0) >= 0,
+                    "offset باید زمان شروع نامنفی در فایل مکمل باشد.")
         if "label" in e:
             require(isinstance(e["label"], str) and e["label"].strip(), "Use a short insert label")
         for key in ("x", "y"):
@@ -409,7 +457,7 @@ def build_timeline(project):
             continue
         require(all(wid in mapped for wid in ids), f"corrections[{index}] از مرز برش می‌گذرد.")
         applicable.append(row)
-    groups = captions(words, applicable, style)
+    groups = captions(words, applicable, style, {w["id"]:w["text"] for w in project["words"]})
     if project.get("phrases") is not None:
         groups = rephrase(groups, project["phrases"], project["words"])
     if layout == "lower" or project.get("phrases"):
@@ -437,11 +485,16 @@ def srt(groups):
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
     lines = []
     for i, group in enumerate(groups, 1):
-        line = " ".join(x["text"] for x in group["words"])
-        if line.isascii() and " " in line and re.search("[A-Za-z]", line):
-            line = "\u200e"+line
+        runs = []
+        for word in group["words"]:
+            ltr = word.get("ltr", latin_token(word["text"]))
+            if not runs or runs[-1][0] != ltr:
+                runs.append((ltr, []))
+            runs[-1][1].append(word["text"])
+        if len(runs) == 1 and runs[0][0] and len(runs[0][1]) > 1:
+            line = "\u200e"+" ".join(runs[0][1])
         else:
-            line = "\u200f"+re.sub(r"[a-zA-Z][a-zA-Z0-9._+#:/-]*",
-                                    lambda m: "\u2066"+m[0]+"\u2069", line)
+            line = "\u200f"+" ".join(("\u2066"+" ".join(parts)+"\u2069") if ltr else " ".join(parts)
+                                      for ltr, parts in runs)
         lines += [str(i), stamp(group["start"])+" --> "+stamp(group["end"]), line, ""]
     return "\n".join(lines)

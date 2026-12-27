@@ -1,4 +1,6 @@
 """Source-grounded editorial cues and word alignment for reviewed Persian dialogue."""
+import re
+
 from timeline import FPS, keep_map, norm, number, quantitative, require
 
 
@@ -87,14 +89,49 @@ def passages(words):
         yield current
 
 
+def negated(text):
+    # Check individual tokens even when several spoken words were merged.
+    for token in text.split():
+        key = norm(token)
+        if key in {"نه","بدون","هرگز","هیچ","نهتنها","نکن","نمی","نشد","نکرد","نده","نرو"}:
+            return True
+        if key.startswith(("نمی","نباید","نخواه","نذار","نفرست","نخور","نگیر","نباش","ندار")):
+            return True
+        if re.fullmatch(r"ن(?:یست|بود|شد|کرد|کن|ساز|زن|بند|ده|رو|دان|نویس|خر|ریز|گذار|گذر|"
+                        r"بین|گفت|گو|خوان|آور|کش|شمار|آی|یازمای|گیر|بر|رس|پذیر|شو|توانست)"
+                        r"(?:م|ی|یم|ین|ید|ند|ن|ه|د|ش|هام|هایم|هاند)?", key):
+            return True
+    return False
+
+
+def language_review(groups):
+    """Report uncertainty on the effective words, without rewriting the transcript."""
+    flags = []
+    for group in groups:
+        for word in group["words"]:
+            text = word["text"]
+            def flag(code, reason):
+                flags.append(dict(origin="language", anchor=word["ids"][0], text=text,
+                                  code=code, reason=reason))
+            if negated(text):
+                flag("negation","نفی را با گفتار و معنی جمله تطبیق دهید.")
+            if (re.search(r"(?:^|\s)ن?می(?:$|\s|خوا|شو|کن|رو|گ|ده|توان|بین|ساز|نویس|آی)", text)
+                    or text.strip("،.؟!") in {"ها","های","تر","ترین"}
+                    or re.search(r"^\u200c|\u200c$|\u200c{2}",text)):
+                flag("zwnj","نیاز به نیم‌فاصله را بررسی کنید.")
+            if (re.search(r"^[،؛؟!:,.?]|[؟?!،,]{2,}|\s[،؛؟!]|[آ-ی][,?]|،[آ-ی]", text)
+                    or re.search(r"[\u202a-\u202e\u2066-\u2069]",text)):
+                flag("punctuation","نشانه‌گذاری یا جهت متن را بررسی کنید.")
+    return flags
+
+
 def describe(passage):
     text = " ".join(w["text"] for w in passage)
     keys = [norm(w["text"]) for w in passage]
     labels = []
     if text.endswith(("؟", "?")) or any(k in {"چرا", "چطور", "آیا", "چگونه"} for k in keys):
         labels.append("question")
-    if any(k in {"نه", "بدون", "بلکه", "نیست", "نکن", "اما", "نهتنها", "دروغ",
-                 "اشتباه", "هیچ", "نباید", "نیستن", "نیستند"} or k.startswith("نمی") for k in keys):
+    if negated(text) or any(k in {"بلکه", "اما", "دروغ", "اشتباه"} for k in keys):
         labels.append("contrast")
     if any(k in {"اگر", "اگه", "شاید", "ممکن", "احتمالا"} for k in keys):
         labels.append("qualification")
