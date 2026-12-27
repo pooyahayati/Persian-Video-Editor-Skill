@@ -1,0 +1,40 @@
+*{box-sizing:border-box}
+html,body{margin:0;overflow:hidden;background:transparent}
+main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:top left;
+  --ink:#f7fbff;--color:#7df2cc;--card:rgba(9,28,40,.96);color:var(--ink);
+  font:750 53px/1.65 Vazir,sans-serif}
+.energetic main{--color:#ffe355;--card:rgba(20,15,37,.96)}
+.minimal main{--color:#eaf1ff;--card:rgba(18,23,29,.91)}
+#visual,#caption{position:absolute;left:0;right:0;margin:auto}
+#visual{top:225px;text-align:center}
+.top #visual{top:947px}
+#caption{bottom:425px;max-width:818px;width:fit-content;background:var(--card);
+  border-radius:31px;padding:13px 25px;box-shadow:0 12px 40px #0002;direction:rtl;
+  justify-content:center;align-items:center;gap:0 16px;flex-wrap:wrap;font-size:56px}
+#caption:not([hidden]){display:flex}
+.top #caption{bottom:auto;top:244px}
+.energetic #caption{font-size:66px;font-weight:900}
+.minimal #caption{font-size:49px;font-weight:600}
+.word{white-space:nowrap;unicode-bidi:isolate}
+.on{color:var(--color)}
+.energetic .on{transform:translateY(-3px)}
+.panel{width:797px;margin:auto;background:var(--card);border-radius:36px;
+  padding:35px 48px;box-shadow:0 20px 60px #0002;position:relative}
+.label{font-size:49px;text-align:center}
+.keyword .label{font-size:70px;color:var(--color)}
+.step{display:flex;align-items:center;gap:25px;justify-content:center;flex-direction:row-reverse}
+.index,.statnum,.right,.positive{color:var(--color)}
+.statnum{font-size:112px;line-height:1.55;display:block;direction:ltr}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:30px;font-size:45px;padding-top:12px}
+.left{border-right:2px solid #ffffff55}
+.chart .label{font-size:44px;text-align:right;padding-left:150px;line-height:1.6}
+.unit{position:absolute;left:48px;top:42px;font-size:33px;color:var(--color)}
+.row{display:grid;grid-template-columns:167px 1fr 150px;gap:12px;align-items:center;
+  text-align:right;font-size:37px;min-height:77px}
+.track{height:30px;position:relative;direction:ltr;background:#ffffff1a;border-radius:4px}
+.track i{position:absolute;top:0;height:100%;background:var(--color)}
+.track .negative{background:#ff977c}
+.track .zero{top:-5px;height:40px;width:2px;background:#ffffff88}
+.num{text-align:left;direction:ltr}
+.ring{position:absolute;height:104px;width:104px;border:8px solid var(--color);
+ transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 4px #0f172a99}

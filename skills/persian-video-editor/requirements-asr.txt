@@ -1,0 +1,2 @@
+# Optional. Required only for local speech recognition.
+faster-whisper==1.2.1
