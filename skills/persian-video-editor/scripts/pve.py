@@ -11,7 +11,8 @@ import uuid
 
 from direction import direct_project
 from editorial import direct
-from media import HERE, extract, file_id, inspect_video, probe, recognize, reference_profile, render, run
+from looks import BOOK, MOTIONS, checked_profile, color, resolve
+from media import HERE, analyze_reference, extract, file_id, inspect_video, probe, recognize, render, run
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
 from timeline import FPS, STYLES, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
@@ -34,6 +35,10 @@ def prepare(args):
     require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
     require(not (args.auto_cues and args.director), "Choose --director or --auto-cues")
     require(not args.follow or args.face_model, "--follow requires --face-model")
+    profile = (analyze_reference(args.reference) if args.reference else
+               checked_profile(read(args.profile)) if args.profile else {})
+    look = resolve(args.style, profile, args.motion, args.accent)
+    style = look["style"]
     info = probe(source)
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "audio.wav"
@@ -47,34 +52,28 @@ def prepare(args):
         updates = refine(words, list(quiet_intervals(wav))) if args.snap_pauses else []
     if info["rotation"] % 180:
         info["width"], info["height"] = info["height"], info["width"]
-    cuts, flags, events = suggest(words, silence, args.style)
+    cuts, flags, events = suggest(words, silence, style)
     origin = "supplied" if args.words else "aligned" if args.dialogue else "model"
     if origin == "model":
         uncertain, events = speech_review(raw, words, events)
         flags.extend(issues + uncertain)
-    profile = {}
-    if args.reference:
-        ref = args.reference.resolve(strict=True)
-        profile = reference_profile(ref, probe(ref, require_audio=False)["duration"])
-        profile["sha256"] = file_id(ref)
     framing = {}
     if args.face_model:
         framing = face_profile(source, info, args.face_model, run, args.follow)
     tracking = framing.pop("tracking", [])
     fit = framing.get("fit", "contain" if info["width"]/info["height"] > .72 else "crop")
     lower = fit == "crop" and framing.get("face_bounds", [0,0,0,1])[3] <= .51
-    beats, ideas, contexts = direct(words, cuts, info["duration"], events, profile.get("cue_spacing", 3.5))
+    beats, ideas, contexts = direct(words, cuts, info["duration"], events, profile.get("cue_spacing", BOOK[style]["spacing"]))
     for event in events.copy():
         roles = contexts[event["anchor"]]["roles"]
         if event["kind"] == "stat" and any(role in roles for role in ("contrast", "question", "qualification")):
             flags.append(dict(reason="verify number in context", anchor=event["anchor"], proposal=event))
             events.remove(event)
-    if args.auto_cues and origin != "model" and args.style != "minimal":
+    if args.auto_cues and origin != "model" and style != "minimal":
         events.extend(x["proposal"] for x in ideas if not x["needs_review"])
     data = dict(schema=1, source={**info, "path": str(source), "sha256": file_id(source)},
-                style=args.style, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing, tracking=tracking,
+                **look, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing, tracking=tracking,
                 caption_position="bottom", layout=args.layout or ("lower" if lower else "classic"),
-                motion=args.motion or profile.get("motion", "color"), accent=profile.get("accent"),
                 reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
                 timing_adjustments=updates, review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
     if args.director:
@@ -105,8 +104,9 @@ def direct_text(args):
                     transcript_source="unverified")
     if args.reviewed:
         data["transcript_source"] = "reviewed"
-    if args.style:
-        data["style"] = args.style
+    if args.profile or args.style:
+        profile = checked_profile(read(args.profile)) if args.profile else data.get("reference", {})
+        data.update(resolve(args.style or data["style"], profile), reference=profile)
     if args.visuals:
         data["visuals"] = read(args.visuals)
     result = direct_project(data, args.mode)
@@ -170,8 +170,8 @@ def export(args):
             "Source changed. Start a new project with fresh timings.")
     require(data["source"]["duration"] == probe(source)["duration"],
             "Source duration was modified; restore original edit metadata")
-    if args.style:
-        data["style"] = args.style
+    if args.command == "render" and args.style:
+        data.update(resolve(args.style, data.get("reference", {})))
     plan = compile_plan(data)
     if args.preview is not None:
         plan = preview(plan, args.preview)
@@ -218,6 +218,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    commands.add_parser("styles", help="List local presets as JSON")
+    reference = commands.add_parser("reference", help="Measure the style of a local reference clip")
+    reference.add_argument("video", type=Path)
+    reference.add_argument("--output", type=Path, help="New portable JSON profile")
     inspection = commands.add_parser("inspect", help="12 sample frames and scene timings")
     inspection.add_argument("video", type=Path)
     inspection.add_argument("directory", type=Path)
@@ -226,7 +230,8 @@ def main():
     direction.add_argument("--duration", type=float)
     direction.add_argument("--mode", choices=["suggest", "auto"], default="suggest")
     direction.add_argument("--reviewed", action="store_true", help="Words have been checked against the speech")
-    direction.add_argument("--style", choices=STYLES)
+    direction.add_argument("--style", choices=(*STYLES,"match"))
+    direction.add_argument("--profile", type=Path)
     direction.add_argument("--visuals", type=Path, help="Local visual match rules as JSON")
     direction.add_argument("--output", type=Path, help="New destination JSON, never overwritten")
     timing = commands.add_parser("timing", help="Compare source boundaries to checked word marks")
@@ -241,16 +246,19 @@ def main():
             mode.add_argument("--model", type=Path, help="Local multilingual faster-whisper directory")
             mode.add_argument("--words", type=Path, help="Timed transcript JSON")
             sub.add_argument("--dialogue", type=Path, help="Reviewed speech windows to align with --model")
-            sub.add_argument("--reference", type=Path, help="Local reference for color, motion and spacing")
+            source_style = sub.add_mutually_exclusive_group()
+            source_style.add_argument("--reference", type=Path, help="Measure local reference")
+            source_style.add_argument("--profile", type=Path, help="Reuse saved reference measurements")
+            sub.add_argument("--accent", type=color, help="Override accent with #RRGGBB")
             sub.add_argument("--snap-pauses", action="store_true", help="Trim word edges inside quiet pauses")
             sub.add_argument("--follow", action="store_true", help="Follow one moving speaker on wide footage")
             sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
             sub.add_argument("--director", choices=["suggest","auto"], help="Contextual shot selection")
             sub.add_argument("--auto-cues", action="store_true", help="Apply unambiguous ideas on reviewed text")
             sub.add_argument("--layout", choices=["classic", "lower"])
-            sub.add_argument("--motion", choices=["color", "lift", "underline"])
+            sub.add_argument("--motion", choices=MOTIONS)
         sub.add_argument("project", type=Path)
-        sub.add_argument("--style", choices=STYLES, default=None if action=="render" else STYLES[0])
+        sub.add_argument("--style", choices=(*STYLES,"match"), default=None if action=="render" else STYLES[0])
         if action != "plan":
             sub.add_argument("--phone", action="store_true", help="Save 360px caption checks and frame sheet")
             sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for backdrop cues")
@@ -259,6 +267,14 @@ def main():
     args = parser.parse_args()
     if args.command == "doctor":
         doctor()
+    if args.command == "styles":
+        print(json.dumps(BOOK, ensure_ascii=False, indent=2))
+    if args.command == "reference":
+        profile = analyze_reference(args.video)
+        if args.output:
+            write(args.output, profile)
+        else:
+            print(json.dumps(profile, indent=2, allow_nan=False))
     if args.command == "direct":
         direct_text(args)
     if args.command == "timing":

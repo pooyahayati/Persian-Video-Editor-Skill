@@ -1,0 +1,65 @@
+{
+  "educational": {
+    "name": "آموزشی",
+    "use": "توضیح مفهوم و مثال",
+    "words": 5,
+    "accent": "#7df2cc",
+    "motion": "color",
+    "spacing": 3.5,
+    "sound_gap": 5
+  },
+  "minimal": {
+    "name": "ساده",
+    "use": "گفت‌وگو با کمترین عناصر",
+    "words": 5,
+    "accent": "#eaf1ff",
+    "motion": "color",
+    "spacing": 6,
+    "sound_gap": 10
+  },
+  "energetic": {
+    "name": "پرریتم",
+    "use": "نکات کوتاه و پرتحرک",
+    "words": 3,
+    "accent": "#ffe355",
+    "motion": "color",
+    "spacing": 2.6,
+    "sound_gap": 4
+  },
+  "lecture": {
+    "name": "درس‌گفتار",
+    "use": "تدریس مرحله‌به‌مرحله و نکات درسی",
+    "words": 5,
+    "accent": "#97dafa",
+    "motion": "underline",
+    "spacing": 5,
+    "sound_gap": 8
+  },
+  "workshop": {
+    "name": "کارگاه",
+    "use": "نمایش ابزار و دستورهای عملی",
+    "words": 4,
+    "accent": "#a5f4b4",
+    "motion": "lift",
+    "spacing": 3.2,
+    "sound_gap": 5
+  },
+  "documentary": {
+    "name": "مستند",
+    "use": "روایت آرام و نقل‌قول",
+    "words": 6,
+    "accent": "#ffd696",
+    "motion": "color",
+    "spacing": 6,
+    "sound_gap": 10
+  },
+  "spotlight": {
+    "name": "برجسته",
+    "use": "تأکید کوتاه و پرسش‌محور",
+    "words": 3,
+    "accent": "#ffb4df",
+    "motion": "lift",
+    "spacing": 2.8,
+    "sound_gap": 4
+  }
+}

@@ -3,6 +3,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 import re
 
 from editorial import RULES, describe, passages
+from looks import BOOK
 from timeline import FPS, UNITS, compile_plan, norm, number, require, validate_event
 
 
@@ -105,7 +106,8 @@ def select(part, visuals):
 def direct_project(data, mode, spacing=None):
     """Rebuild only director-authored cues. Manual decisions always have priority."""
     require(mode in ("suggest", "auto"), "Unknown direction mode")
-    spacing = data.get("reference", {}).get("cue_spacing", 3.5) if spacing is None else spacing
+    style = BOOK[data["style"]]
+    spacing = data.get("reference", {}).get("cue_spacing", style["spacing"]) if spacing is None else spacing
     require(number(spacing) and 1 <= spacing <= 30, "Invalid cue spacing")
     manual = [event for event in data["events"] if event.get("origin") != "director"]
     base = dict(data, events=manual)
@@ -162,7 +164,7 @@ def direct_project(data, mode, spacing=None):
             record.update(status="hold", reason="spacing or repetition")
             continue
         event = dict(cue, anchor=part[offset]["id"], duration=round(duration,6), origin="director")
-        if t-last_sound < 5:
+        if t-last_sound < style["sound_gap"]:
             event.pop("sound", None)
         validate_event(event)
         record["proposal"] = event

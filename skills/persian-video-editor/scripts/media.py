@@ -10,6 +10,7 @@ import subprocess
 import sys
 import wave
 
+from looks import checked_profile, enrich
 from timeline import FPS, require
 
 HERE = Path(__file__).resolve().parent
@@ -104,9 +105,15 @@ def reference_profile(source, duration):
     raw = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
                "-vf",f"fps=12/{duration},scale=64:64:flags=area","-frames:v","12",
                "-pix_fmt","rgb24","-f","rawvideo","-"]).stdout
+    require(raw and len(raw)%(64*64*3)==0, "Incomplete reference colors")
     votes = Counter()
+    brightness = squared = saturation = 0.
     for r,g,b in zip(raw[0::3],raw[1::3],raw[2::3]):
         h,s,v = colorsys.rgb_to_hsv(r/255, g/255, b/255)
+        y = (.2126*r+.7152*g+.0722*b)/255
+        brightness += y
+        squared += y*y
+        saturation += s
         if s > .28 and v > .5 and not (.01 < h < .10 and r > g > b):
             votes[round(h*24)%24] += 1
     accent = None
@@ -114,11 +121,40 @@ def reference_profile(source, duration):
         hue = votes.most_common(1)[0][0]/24
         rgb = colorsys.hsv_to_rgb(hue, .45, .98)
         accent = "#" + "".join(f"{round(c*255):02x}" for c in rgb)
+    palette = []
+    for bucket, weight in votes.most_common():
+        if len(palette) >= 3 or weight <= len(raw)/600:
+            break
+        if any(min(abs(bucket-b),24-abs(bucket-b)) <= 2 for b in palette):
+            continue
+        palette.append(bucket)
+    colors = ["#" + "".join(f"{round(c*255):02x}" for c in colorsys.hsv_to_rgb(b/24,.45,.98))
+              for b in palette]
+    n = len(raw)//3
+    brightness /= n
     mean = duration/(len(cuts)+1)
-    return dict(cut_candidates=cuts, mean_shot=round(mean, 3), accent=accent,
+    return dict(palette=colors, brightness=round(brightness,4), saturation=round(saturation/n,4),
+                contrast=round(math.sqrt(max(0.,squared/n-brightness**2)),4),
+                cut_candidates=cuts, mean_shot=round(mean, 3), accent=accent,
                 cue_spacing=round(min(6., max(2.6, mean*.7)), 2),
                 motion="lift" if mean < 3 else "underline" if mean < 8 else "color",
                 sample_count=len(raw)//(64*64*3))
+
+
+def analyze_reference(source, duration=None):
+    source = source.resolve(strict=True)
+    require(source.is_file(), "Expected a local reference file")
+    duration = duration or probe(source, require_audio=False)["duration"]
+    require(duration > 0 and math.isfinite(duration), "Invalid reference duration")
+    basic = reference_profile(source, duration)
+    count = min(360, max(2, round(duration*5)))
+    hz = count/duration
+    pixels = run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-map","0:V:0","-an",
+                  "-vf",f"fps={count}/{duration},scale=64:36:flags=area,format=gray",
+                  "-frames:v",str(count),"-f","rawvideo","-"]).stdout
+    profile = enrich(basic, duration, pixels, hz)
+    profile["sha256"] = file_id(source)
+    return checked_profile(profile)
 
 
 def inspect_video(source, directory):
@@ -129,7 +165,7 @@ def inspect_video(source, directory):
     directory.mkdir(parents=True)
     duration = info["duration"]
     sample = duration / 12
-    info.update(reference_profile(source, duration))
+    info.update(analyze_reference(source, duration))
     # One centred sample per twelfth. All timestamps refer to the uncut source.
     run(["ffmpeg","-v","error","-nostdin","-i",str(source),"-an","-vf",
          f"fps=12/{duration},scale=256:320:force_original_aspect_ratio=decrease,"

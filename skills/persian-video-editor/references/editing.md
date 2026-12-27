@@ -23,7 +23,7 @@ The optional `phrases` field in a timed transcript or project lists every origin
 - With local ASR, review includes digit tokens and common quantity terms, words with model probability below 0.65 and tokens without usable duration. These hints use source seconds. They cannot certify the other words. Repair omissions from the recording with real timings. Number cards inferred from ASR stay in `review[].proposal` until you check the figure, unit and context. Copy only verified proposals to `events`. Correct the event value independently of the caption. The direct supplied-words path assumes the supplied timing and values were checked. Review findings are copied to `checks.json` for reference.
 - `corrections` replaces **display** text for contiguous IDs. For instance `[{"ids":["w8","w9","w10"],"text":"API"}]`. Use a single replacement for split «می» + «شود» → «می‌شود». The merged caption spans the original words. Do not alter the claim. Avoid conflicting spans or crossing cuts.
 - `caption_position` is bottom or top. Graphics take the other zone. `fit` is crop or contain. Prefer contain for full screen recordings and wide sources. In crop mode set `focus_x` to 0 for the left edge, 0.5 for centre or 1 for the right edge. Examine the actual result.
-- `style` is educational, minimal or energetic. Change it in the plan or use `--style` on render. Style changes the presentation. Revisit the list of events separately to change storytelling.
+- Use one of the seven [style IDs](styles.md) for `style`. Use `match` on the command line to resolve a reference recommendation. Change it in the plan or use `--style` on render. Style changes the presentation. Revisit the list of events separately to change storytelling.
 
 ## Meaning, framing and style
 

@@ -4,8 +4,9 @@ import math
 import re
 import unicodedata
 
+from looks import BOOK, STYLES
+
 FPS = 30
-STYLES = ("educational", "minimal", "energetic")
 FA = str.maketrans("يك٠١٢٣٤٥٦٧٨٩0123456789", "یک۰۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶۷۸۹")
 ENDING = (".", "؟", "?", "!", "؛", "،", ",")
 UNITS = {"ساعت", "دقیقه", "ثانیه", "روز", "هفته", "درصد", "تومان", "سال", "نفر", "برابر"}
@@ -186,7 +187,7 @@ def captions(words, replacements, style):
                     ids=[p["id"] for p in part], segment=w["group"])
         if line and (words[i-1]["group"] != w["group"] or line[-1]["text"].endswith(ENDING)
                      or item["start"] - line[-1]["end"] > .42
-                     or len(line) >= (3 if style == "energetic" else 5)
+                     or len(line) >= BOOK[style]["words"]
                      or sum(len(t["text"]) + 1 for t in line) + len(label) > 29):
             rows.append(line)
             line = []
@@ -336,9 +337,11 @@ def compile_plan(project):
     require(layout in ("classic", "lower"), "Unknown layout")
     position = project.get("caption_position", "bottom")
     require(layout != "lower" or position == "bottom", "Lower layout uses bottom captions")
-    motion = project.get("motion", "color")
+    motion = project.get("motion", BOOK[style]["motion"])
     require(motion in ("color", "lift", "underline"), "Unknown caption motion")
     accent = project.get("accent")
+    if accent is None:
+        accent = BOOK[style]["accent"]
     require(accent is None or (isinstance(accent, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", accent)),
             "Use a six-digit hex accent")
     for e in events:
