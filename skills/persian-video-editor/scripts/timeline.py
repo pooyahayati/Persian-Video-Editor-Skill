@@ -123,7 +123,10 @@ def suggest(words, silences, style):
 def quantitative(text):
     return any(c.isdigit() for c in text) or norm(text) in {
         "درصد", "میلیون", "میلیارد", "هزار", "صد", "ده", "بیست", "سی",
-        "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"}
+        "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود",
+        "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده",
+        "هجده", "نوزده", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد",
+        "هفتصد", "هشتصد", "نهصد"}
 
 
 def speech_review(raw, words, events):
@@ -361,6 +364,71 @@ def camera_path(points, keeps, duration, *, resolved=False):
     return resolved
 
 
+def composition(project):
+    orientation = project.get("orientation", "portrait")
+    require(orientation in ("portrait","landscape"), "Invalid orientation")
+    options = project.get("composition", {})
+    require(isinstance(options,dict) and set(options) <= {"enabled","speaker_percent","speaker_position"},
+            "Invalid composition options")
+    enabled = options.get("enabled",False)
+    share = options.get("speaker_percent",50)
+    side = options.get("speaker_position","right" if orientation=="landscape" else "top")
+    require(type(enabled) is bool, "Invalid composition.enabled")
+    require(type(share) is int and 40 <= share <= 60, "speaker_percent must be an integer from 40 to 60")
+    require(side in (("top","bottom","left","right") if orientation=="landscape" else ("top","bottom")),
+            "Use top or bottom in portrait. Landscape also accepts left and right.")
+    return orientation, dict(enabled=enabled,speaker_percent=share,speaker_position=side)
+
+
+def regions(orientation, options):
+    """Design coordinates shared by both renderers. Only the final encode rounds to even pixels."""
+    w,h = (1920,1080) if orientation=="landscape" else (1080,1920)
+    side = options["speaker_position"]
+    vertical = side in ("top","bottom")
+    total = h if vertical else w
+    extent = 2*round(total*options["speaker_percent"]/200)
+    def rect(offset,size):
+        if vertical:
+            return dict(x=0,y=offset,w=w,h=size)
+        return dict(x=offset,y=0,w=size,h=h)
+    if side in ("top","left"):
+        return rect(0,extent),rect(extent,total-extent)
+    return rect(total-extent,extent),rect(0,total-extent)
+
+
+def compose_events(project, events, warnings, orientation, options):
+    speaker, panel = regions(orientation,options)
+    for e in events:
+        # Never accept cached pixel coordinates from a pasted timeline.
+        for key in ("panel","box"):
+            e.pop(key,None)
+        require(type(e.get("split",True)) is bool, "Invalid event split switch")
+        if e["kind"] in ("zoom","subject","backdrop"):
+            continue
+        if options["enabled"] and e.get("split",True):
+            if any(z["kind"] in ("zoom","subject") and z["start"] < e["end"] and
+                   z["end"] > e["start"] for z in events):
+                warnings.append(f"نمای دونیمه در {e['anchor']} به علت تداخل با حرکت یا افکت سوژه اجرا نشد.")
+            else:
+                e["panel"] = panel
+        if e["kind"] in ("board","inset","focus"):
+            if "panel" in e:
+                box = panel
+                compact = box["h"] <= 650
+                margin = 24 if compact else 52
+                reserved = 164 if compact else 265
+                usable = box["h"] - reserved - margin
+                h = usable - (92 if e.get("label") else 0)
+                w = min(box["w"]-2*margin,round(h*2.15))
+                e["box"] = dict(x=box["x"]+(box["w"]-w)//2, y=box["y"]+margin,w=w,h=h)
+            elif orientation=="landscape":
+                e["box"] = dict(x=480,y=390 if project.get("caption_position")=="top" else 60,
+                                w=960,h=500)
+            else:
+                e["box"] = insert_box(project, e.get("label"))
+    return speaker
+
+
 def insert_box(project, label):
     """Use one 1080 x 1920 design rectangle in the compositor and browser."""
     lower = project.get("layout") == "lower"
@@ -396,11 +464,13 @@ def validate_events(events, words):
 def build_timeline(project):
     """Map a validated event list. Public callers use compile_plan for editorial review first."""
     source = project["source"]
+    orientation, options = composition(project)
     style = project["style"]
     require(style in STYLES and type(project.get("schema")) is int and project["schema"] == 1, "Unknown style or plan version")
     require(project.get("caption_position", "bottom") in ("top", "bottom"), "Bad caption position")
     keeps, words, frames = keep_map(project.get("cuts"), project.get("words"), source["duration"])
     tracking = camera_path(project.get("tracking", []), keeps, source["duration"])
+    require(not tracking or orientation=="portrait", "Portrait tracking cannot be reused for landscape")
     require(not tracking or project.get("fit", "crop") == "crop", "Clear tracking before using contain")
     mapped = {w["id"]: w for w in words}
     events, warnings = [], []
@@ -412,6 +482,9 @@ def build_timeline(project):
             continue
         length = raw.get("duration", 1.6)
         end = min(frames/FPS, word["start"] + length)
+        if options["enabled"] and raw.get("split",True) and raw["kind"] not in ("zoom","subject","backdrop"):
+            span = keeps[word["group"]]
+            end = min(end,(span["dest"]+span["stop"]-span["first"])/FPS)
         require(end - word["start"] >= 1/FPS, "Event too short to render")
         events.append({**raw, "start": word["start"], "end": end})
     events.sort(key=lambda x: x["start"])
@@ -423,6 +496,7 @@ def build_timeline(project):
             require(b["start"] >= a["end"] - 1e-6, f"Overlapping events at {b['anchor']}")
     layout = project.get("layout", "classic")
     require(layout in ("classic", "lower"), "Unknown layout")
+    require(layout!="lower" or orientation=="portrait", "Use classic layout in landscape")
     position = project.get("caption_position", "bottom")
     require(layout != "lower" or position == "bottom", "Lower layout uses bottom captions")
     motion = project.get("motion", BOOK[style]["motion"])
@@ -435,13 +509,14 @@ def build_timeline(project):
     for e in events:
         if e["kind"] == "subject":
             require(project.get("fit", "crop") == "crop", "Subject effects require crop framing")
-        if e["kind"] in ("board", "inset", "focus"):
-            e["box"] = insert_box(project, e.get("label"))
+        if e["kind"] in ("subject","backdrop"):
+            require(orientation=="portrait","Portrait masks require portrait output")
         if e["kind"] == "backdrop":
             require(position == "bottom" and project.get("fit", "crop") == "crop",
                     "Backdrop needs crop framing and bottom captions")
             require(not any(z["kind"] == "zoom" and z["start"] < e["end"] and
                             z["end"] > e["start"] for z in events), "Backdrop crosses a zoom")
+    speaker = compose_events(project,events,warnings,orientation,options)
     # A fully removed correction becomes dormant. A partially removed merge
     # cannot safely be attached to a subset of its original words.
     corrections = project.get("corrections", [])
@@ -466,6 +541,7 @@ def build_timeline(project):
             if i+1 == len(groups) or g["words"][-1]["segment"] == groups[i+1]["words"][0]["segment"]:
                 g["end"] = min(stop, round(g["end"]+.23, 6))
     return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
+                orientation=orientation,composition=options,speaker_box=speaker if options["enabled"] else None,
                 position=project.get("caption_position", "bottom"), warnings=warnings,
                 captions=groups, tracking=tracking, layout=layout, motion=motion, accent=accent)
 

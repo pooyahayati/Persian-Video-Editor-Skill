@@ -10,13 +10,12 @@ import tempfile
 import uuid
 
 from direction import direct_project, legacy_cues, resolve_project
-from editorial import direct
 from looks import BOOK, MOTIONS, checked_profile, color, resolve
 from media import (HERE, SILENCE_DB, analyze_reference, choose_audio, extract, file_id,
                    inspect_video, peak_db, probe, recognize, render, run)
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
-from timeline import FPS, STYLES, SUBJECT_FX, camera_path, compile_plan, number, require, speech_review, srt, suggest, transcript
+from timeline import FPS, STYLES, composition, SUBJECT_FX, camera_path, number, require, speech_review, srt, suggest, transcript
 
 
 def read(path):
@@ -29,6 +28,38 @@ def write(path, data):
         f.write("\n")
 
 
+def framing_options(parser):
+    parser.add_argument("--orientation", choices=["portrait","landscape"])
+    parser.add_argument("--split",action=argparse.BooleanOptionalAction,default=None,
+                        help="Split the frame during educational graphics only")
+    parser.add_argument("--speaker-percent",type=int,metavar="40..60")
+    parser.add_argument("--speaker-position",choices=["top","bottom","left","right"])
+
+
+def apply_framing(data,args):
+    result = dict(data)
+    if args.orientation:
+        if data.get("orientation","portrait") != args.orientation:
+            require(not data.get("tracking"),"Make a fresh plan when changing tracked footage to landscape")
+            result.update(fit="contain",layout="classic")
+        result["orientation"]=args.orientation
+    settings = dict(data.get("composition",{}))
+    if args.orientation and args.orientation!=data.get("orientation","portrait"):
+        settings.pop("speaker_position",None)
+    if args.split is not None:
+        settings["enabled"]=args.split
+    if args.speaker_position or args.speaker_percent is not None:
+        require(args.split is not False,"Speaker settings conflict with --no-split")
+        settings["enabled"]=True
+        if args.speaker_position:
+            settings["speaker_position"]=args.speaker_position
+        if args.speaker_percent is not None:
+            settings["speaker_percent"]=args.speaker_percent
+    result["composition"]=settings
+    result["orientation"],result["composition"]=composition(result)
+    return result
+
+
 def prepare(args):
     folder, source = args.project.resolve(), args.video.resolve(strict=True)
     require(source.is_file(), "Expected an input video")
@@ -36,6 +67,11 @@ def prepare(args):
     require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
     require(not (args.auto_cues and args.director), "Choose --director or --auto-cues")
     require(not args.follow or args.face_model, "--follow requires --face-model")
+    require(not args.reviewed or args.words or args.dialogue, "--reviewed requires --words or checked --dialogue")
+    geometry = apply_framing({},args)
+    landscape = geometry["orientation"]=="landscape"
+    require(not landscape or not (args.face_model or args.follow or args.layout=="lower"),
+            "Landscape uses stable framing. Omit portrait tracking and lower layout.")
     profile = (analyze_reference(args.reference) if args.reference else
                checked_profile(read(args.profile)) if args.profile else {})
     look = resolve(args.style, profile, args.motion, args.accent)
@@ -71,37 +107,41 @@ def prepare(args):
         framing = face_profile(source, info, args.face_model, run, args.follow)
     tracking = framing.pop("tracking", [])
     fit = framing.get("fit", "contain" if info["width"]/info["height"] > .72 else "crop")
+    if landscape:
+        fit = "contain" if abs(info["width"]/info["height"]-16/9) > .02 else "crop"
     lower = fit == "crop" and framing.get("face_bounds", [0,0,0,1])[3] <= .51
     # Supplied timestamps and checked wording are not approval of a visual claim.
     # Raw recognition candidates have already been moved into speech_review.
     flags.extend(dict(reason="verify number, unit and context", anchor=e["anchor"], proposal=e)
                  for e in events)
     events = []
-    beats, ideas, _ = direct(words, cuts, info["duration"], events,
-                             profile.get("cue_spacing", BOOK[style]["spacing"]))
     data = dict(schema=1, audio=audio, source={**info, "path": str(source), "sha256": file_id(source)},
                 **look, fit=fit, focus_x=framing.get("focus_x", .5), framing=framing, tracking=tracking,
                 caption_position="bottom", layout=args.layout or ("lower" if lower else "classic"),
                 reference=profile, transcript_source=origin, cuts=cuts, corrections=[],
-                timing_adjustments=updates, review=flags, words=words, phrases=phrases, beats=beats, ideas=ideas, events=events)
-    if args.director:
-        data = direct_project(dict(data, ideas=[]), args.director)
-    elif args.auto_cues:
+                timing_adjustments=updates, review=flags, words=words, phrases=phrases, events=events)
+    data.update(orientation=geometry["orientation"],composition=geometry["composition"],
+                transcript_reviewed=args.reviewed,
+                require_direction=bool(args.director or geometry["composition"]["enabled"]))
+    if args.auto_cues:
         data = legacy_cues(data)
         ideas = data["ideas"]
+    else:
+        data = direct_project(dict(data,ideas=[]),args.director or "suggest")
     data["experimental"] = [flag for flag in (
         "asr" if args.model else None, "alignment" if args.dialogue else None,
         "auto-cues" if args.auto_cues or args.director=="auto" else None,
         "framing" if args.face_model else None, "follow" if args.follow else None,
         "pause-snap" if args.snap_pauses else None, "quiet-cuts" if args.apply_quiet_cuts else None,
         "reference" if args.reference or args.profile else None) if flag]
-    data["review"] = compile_plan(data)["review"]
+    data, _ = resolve_project(data)
     if args.follow:
         print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
     write(folder/"edit.json", data)
-    if args.director:
-        print(f"{folder/'edit.json'} | {len(words)} words, {len(data['events'])} selected cues")
+    if not args.auto_cues:
+        print(f"{folder/'edit.json'} | {len(words)} words, {len(data['events'])} selected cues, "
+              f"{len(data['review_queue'])} review items")
         return
     held = sum(x["needs_review"] for x in ideas)
     print(f"{folder/'edit.json'} | {len(words)} words, {len(cuts)} quiet gaps, "
@@ -118,8 +158,10 @@ def direct_text(args):
         data = dict(schema=1, source=dict(duration=args.duration),
                     words=transcript(raw, args.duration), style="educational", events=[], cuts=[],
                     transcript_source="unverified")
+    data = apply_framing(data,args)
     if args.reviewed:
-        data["transcript_source"] = "reviewed"
+        data["transcript_reviewed"] = True
+    data["require_direction"] = True
     if args.profile or args.style:
         profile = checked_profile(read(args.profile)) if args.profile else data.get("reference", {})
         data.update(resolve(args.style or data["style"], profile), reference=profile)
@@ -159,11 +201,12 @@ def review_page(plan):
     for g in plan["captions"]:
         line = html.escape(" ".join(w["text"] for w in g["words"]))
         links.append(f'<button data-t="{g["start"]}" data-end="{g["end"]}"><bdi>{g["start"]:.2f}</bdi> <bdi dir="auto">{line}</bdi></button>')
+    columns = "minmax(240px,62%)" if plan.get("orientation")=="landscape" else "minmax(240px,36%)"
     return """<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>بازبینی تدوین فارسی</title><style>
 body{background:#10232b;color:#f5fbfb;font:17px/2 Tahoma,sans-serif;margin:3vw auto;width:min(94%,950px)}
-main{display:grid;grid-template-columns: minmax(240px,36%) 1fr;gap:24px}
+main{display:grid;grid-template-columns: """ + columns + """ 1fr;gap:24px}
 video{width:100%;max-height:78vh;border-radius:20px;background:#000}section{max-height:75vh;overflow:auto}
 button{font:inherit;cursor:pointer;background:#193941;color:#fff;display:block;width:100%;margin-bottom:6px;
 border-radius:8px;border:0;text-align:right;padding:8px 14px}button:hover,button:focus,button.active{background:#29666a}
@@ -183,11 +226,17 @@ v.ontimeupdate=()=>buttons.forEach(b=>b.classList.toggle("active",
 def export(args):
     root = args.project.resolve(strict=True)
     data = read(root/"edit.json")
+    if args.command=="render":
+        data = apply_framing(data,args)
     if args.command == "render" and args.style:
         data.update(resolve(args.style, data.get("reference", {})))
     if args.command=="render" and args.reviewed_auto:
-        data = direct_project(dict(data, transcript_source="reviewed"),"auto")
+        data = direct_project(dict(data, transcript_reviewed=True),"auto")
     data, plan = resolve_project(data)
+    if args.preview is None and data.get("require_direction") and plan["style"] in ("educational","lecture","workshop"):
+        if (plan["coverage"] and not any(r["decision"]=="visual" for r in plan["coverage"])
+                and any(r["decision"]=="pending" for r in plan["coverage"])):
+            raise ValueError("No learning visual. Review review_queue and choose events or record speaker_notes.")
     source = Path(data["source"]["path"]).resolve(strict=True)
     require(source.is_file() and file_id(source) == data["source"]["sha256"],
             "Source changed. Start a new project with fresh timings.")
@@ -219,6 +268,9 @@ def export(args):
     plan["phone_review"] = args.phone
     plan["cutout"] = args.cutout
     if args.cutout or args.subject_effect:
+        require(plan["orientation"]=="portrait","Portrait masks require portrait output")
+        require(not args.subject_effect or not plan["composition"]["enabled"],
+                "Use --no-split for a full-length subject treatment")
         require(plan["fit"] == "crop", "Subject layers require crop framing")
     if args.subject_effect:
         require(not any(e["kind"] == "subject" for e in plan["events"]),
@@ -226,6 +278,10 @@ def export(args):
         plan["events"].insert(0, dict(kind="subject", effect=args.subject_effect, start=0.,
                                       end=plan["frames"]/FPS, fade=0., origin="render"))
     experimental = set(data.get("experimental",[]))
+    if plan["composition"]["enabled"]:
+        experimental.add("split")
+    if plan["orientation"]=="landscape":
+        experimental.add("landscape")
     if args.portrait_model or args.cutout or args.subject_effect:
         experimental.add("subject")
     if (args.command=="render" and args.reviewed_auto) or any(
@@ -241,11 +297,23 @@ def export(args):
         work = Path(temp)
         pack = work/"result"
         pack.mkdir()
-        info = render(source, root, plan, work, args.width, pack/"video.mp4", args.portrait_model)
+        width = args.width
+        if plan["orientation"]=="landscape" and width in (360,540,720,1080):
+            width = width*16//9
+        require(width in ((640,960,1280,1920) if plan["orientation"]=="landscape" else (360,540,720,1080)),
+                "Use a width supported for the selected orientation")
+        info = render(source, root, plan, work, width, pack/"video.mp4", args.portrait_model)
+        # Checks describe the full editorial project, including warnings added during the mix.
+        for warning in plan["warnings"]:
+            item = dict(source="warning",anchor=None,reason=warning)
+            if item not in plan["review_queue"]:
+                plan["review_queue"].append(item)
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
         write(pack/"checks.json", dict(media=info, experimental=plan["experimental"], assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
                                        source_review=data.get("review", []),
+                                       review_queue=plan["review_queue"],coverage=plan["coverage"],
+                                       coverage_scope="full_project",
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
         (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
         (pack/"review.html").write_text(review_page(plan), encoding="utf8")
@@ -324,6 +392,7 @@ def main():
     inspection.add_argument("directory", type=Path)
     direction = commands.add_parser("direct", help="Direct timed text or an edit.json without opening media")
     direction.add_argument("input", type=Path)
+    framing_options(direction)
     direction.add_argument("--duration", type=float)
     direction.add_argument("--mode", choices=["suggest", "auto"], default="suggest")
     direction.add_argument("--reviewed", action="store_true", help="Words have been checked against the speech")
@@ -339,6 +408,7 @@ def main():
     timing.add_argument("--min-coverage", type=float, help="Fraction of source words checked, default 1 in strict mode")
     for action in ("plan", "render", "edit"):
         sub = commands.add_parser(action)
+        framing_options(sub)
         if action != "render":
             sub.add_argument("video", type=Path)
             mode = sub.add_mutually_exclusive_group(required=True)
@@ -354,6 +424,7 @@ def main():
             sub.add_argument("--snap-pauses", action="store_true", help="Trim word edges inside quiet pauses")
             sub.add_argument("--follow", action="store_true", help="Follow one moving speaker on wide footage")
             sub.add_argument("--face-model", type=Path, help="Local UltraFace ONNX for framing")
+            sub.add_argument("--reviewed",action="store_true",help="Checked the supplied wording and timing against speech")
             sub.add_argument("--director", choices=["suggest","auto"], help="Contextual shot selection")
             sub.add_argument("--auto-cues", action="store_true", help="Apply unambiguous ideas on reviewed text")
             sub.add_argument("--layout", choices=["classic", "lower"])
@@ -370,7 +441,8 @@ def main():
             sub.add_argument("--cutout", action="store_true", help="Export the clean subject as an alpha MOV")
             sub.add_argument("--subject-effect", choices=SUBJECT_FX, help="Treat the full background")
             sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
-            sub.add_argument("--width", type=int, choices=[360,540,720,1080], default=1080)
+            sub.add_argument("--width", type=int, choices=[360,540,640,720,960,1080,1280,1920], default=1080,
+                             help="Portrait width or landscape width (legacy short-edge presets accepted)")
     args = parser.parse_args()
     if args.command == "assets":
         from assets import register

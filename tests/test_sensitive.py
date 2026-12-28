@@ -34,7 +34,7 @@ def corpus():
 def draft(text):
     raw = [dict(w=s,s=.4*i,e=.4*i+.36) for i,s in enumerate(text.split())]
     return dict(schema=1,source={"duration":10},words=transcript(raw,10),style="educational",
-                transcript_source="supplied",cuts=[],events=[])
+                transcript_source="reviewed",cuts=[],events=[])
 
 
 class Sensitive(unittest.TestCase):

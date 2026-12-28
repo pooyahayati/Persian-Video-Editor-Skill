@@ -233,7 +233,7 @@ def install(products, route, target):
     call(npm,"ci","--ignore-scripts","--offline","--no-audit","--no-fund","--cache",target/"npm",cwd=kit/NAME)
     call(py,"field.py","practice",target/"practice",cwd=kit)
     print("PASS: standalone trial kit, blank report and practice render",flush=True)
-    for test in ("release_061.py","release_070.py","release_beta.py","smoke.py"):
+    for test in ("release_061.py","release_070.py","release_beta.py","smoke.py","release_110.py"):
         call(py,"tests/"+test)
     # Run the core paths first, then include the optional mask tests in discovery.
     numpy = next(line for line in (skill/"requirements-vision.txt").read_text().splitlines()

@@ -305,8 +305,9 @@ def phone_sheet(plan, work, video):
     selected.sort()
     selector = "+".join(f"eq(n,{n})" for n in selected)
     tile = "2x2" if len(selected)>2 else f"{len(selected)}x1"
+    size = "640:360" if plan.get("orientation")=="landscape" else "360:640"
     run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(video), "-an", "-vf",
-         f"select='{selector}',scale=360:640:flags=lanczos,tile={tile}:nb_frames={len(selected)}",
+         f"select='{selector}',scale={size}:flags=lanczos,tile={tile}:nb_frames={len(selected)}",
          "-frames:v", "1", str(video.parent/"phone.png")])
     require((video.parent/"phone.png").is_file(), "No phone review sheet")
     plan["phone"] = dict(report, sheet_frames=selected)
@@ -398,7 +399,11 @@ def check_voice(source, plan, work):
 
 def render(source, folder, plan, work, width, out, portrait_model=None):
     staged = stage(folder, plan, work)
-    height = width * 16 // 9
+    wide = plan.get("orientation")=="landscape"
+    design_w,design_h = (1920,1080) if wide else (1080,1920)
+    height = width * design_h // design_w
+    def pixels(n):
+        return 2*round(n*width/design_w/2)
     seconds = plan["frames"] / FPS
     keeps = plan["keeps"]
     voice = check_voice(source, plan, work)
@@ -424,7 +429,9 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     boards = [i for i, e in enumerate(plan["events"]) if e["kind"] == "board"]
     # Split the retimed source before reframing so a board outside the portrait
     # window remains available at exactly the same instant, even after cuts.
-    split = (f",split={len(boards)+1}"+"".join(f"[detail{i}]" for i in boards)) if boards else ""
+    panels = [e for e in plan["events"] if "panel" in e]
+    extra = [f"[detail{i}]" for i in boards] + (["[presenter]"] if panels else [])
+    split = f",split={len(extra)+1}"+"".join(extra) if extra else ""
     graph = [f"[0:V:0]{timing}{split}[v]"]
     graph.extend(voice)
     if plan.get("fit") == "contain":
@@ -438,6 +445,24 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     base, first_insert = subject_filters(graph, plan, width, height)
     if first_insert == 4:
         cmd.extend(mask_input(work/"effects.gray"))
+    if panels:
+        # Contain the original, retimed take in the speaker region, never the already cropped view.
+        box = plan["speaker_box"]
+        x,y,w,h = (pixels(box[k]) for k in ("x","y","w","h"))
+        if x:
+            w = width-x
+        if y:
+            h = height-y
+        windows = [window(e) for e in panels]
+        enable = "+".join(f"between(n,{first},{stop-1})" for first,stop in windows)
+        graph.extend(["[presenter]split[wall2][person2]",
+                      f"[wall2]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                      "gblur=sigma=30,eq=brightness=-0.20[matte2]",
+                      f"[person2]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                      "setsar=1[fg2]",
+                      f"[matte2][fg2]overlay=(W-w)/2:(H-h)/2,pad={width}:{height}:{x}:{y}:color=0x092132[duo]",
+                      f"[{base}][duo]overlay=enable='{enable}'[composed]"])
+        base = "composed"
     inserts = 0
     for i, e in enumerate(plan["events"]):
         start, end = e["start"], e["end"]
@@ -464,11 +489,12 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                 active = f"gte(n,{first})*lt(n,{stop})"
                 inserts += 1
             box = e["box"]
-            w, h = 2*round(width*box["w"]/2160), 2*round(height*box["h"]/3840)
-            y = box["y"]/1920
+            w, h = pixels(box["w"]),pixels(box["h"])
+            x = pixels(box.get("x",(design_w-box["w"])/2))
+            y = pixels(box["y"])
             graph.extend([feed +
                           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[card{i}]",
-                          f"[{base}][card{i}]overlay=(W-w)/2:H*{y}:enable='{active}':eof_action=pass[v{i}]"])
+                          f"[{base}][card{i}]overlay={x}:{y}:enable='{active}':eof_action=pass[v{i}]"])
         else:
             continue
         base = f"v{i}"

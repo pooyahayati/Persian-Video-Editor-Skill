@@ -93,3 +93,14 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
 .spotlight #caption{font-size:70px;font-weight:900;line-height:1.45}
 .spotlight .panel,.spotlight:not(.lower) #caption{border-radius:44px;box-shadow:0 9px 0 #120b20cc}
 .spotlight .keyword .label{font-size:82px;font-weight:900}
+
+/* Landscape and split panels use the same reference rectangles as the compositing pass. */
+.wide main{width:1920px;height:1080px}
+.wide #caption{bottom:86px;max-width:1512px}
+.wide.top #caption{top:74px;bottom:auto}
+.wide #visual{top:98px}
+.wide.top #visual{top:417px}
+.duo #caption{top:auto;background:#071a28dd;line-height:1.55}
+.duo #visual{height:auto}
+.duo .panel{border:3px solid #ffffff2a}
+.divider{position:absolute;background:var(--color)}

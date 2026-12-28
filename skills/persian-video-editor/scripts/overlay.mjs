@@ -35,7 +35,14 @@ async function setup(p, face) {
     throw Error("Vazirmatn failed to load");
   document.body.className = [p.style,p.position,p.layout,p.motion].join(" ");
   if(p.accent) document.querySelector("main").style.setProperty("--color",p.accent);
-  document.querySelector("main").style.transform = "scale("+(p.width/1080)+")";
+  const wide=p.orientation==="landscape";
+  const W=wide?1920:1080, H=wide?1080:1920;
+  document.body.classList.toggle("wide",wide);
+  const main=document.querySelector("main");
+  main.style.transform="scale("+(p.width/W)+")";
+  const divider=document.createElement("div");
+  divider.className="divider";
+  main.prepend(divider);
   const captions = document.querySelector("#caption"), visual = document.querySelector("#visual");
   function el(parent, tag, klass, text) {
     const n = document.createElement(tag);
@@ -91,19 +98,19 @@ async function setup(p, face) {
     }
     if(event.kind==="illustration") return illustration(event);
     if (["inset","focus","board"].includes(event.kind)) {
-      const {y,w,h}=event.box;
+      const {x=(W-event.box.w)/2,y,w,h}=event.box;
       visual.style.top=y+"px";
       if(event.label){
         visual.className="labeled";
         const box=el(visual,"div","insertFrame");
-        box.style.cssText="left:"+(1080-w)/2+"px;width:"+w+"px;height:"+(h+92)+"px";
+        box.style.cssText="left:"+x+"px;width:"+w+"px;height:"+(h+92)+"px";
         const label=el(box,"div","insertLabel",event.label);
         label.style.top=(h-2)+"px";
         fit(label,98);
       }
       if(event.kind==="focus") {
         const ring=el(visual,"span","ring");
-        ring.style.left=((1080-w)/2+w*(event.x??.5))+"px";
+        ring.style.left=(x+w*(event.x??.5))+"px";
         ring.style.top=(h*(event.y??.5))+"px";
       }
       return;
@@ -137,7 +144,37 @@ async function setup(p, face) {
     if(panel.scrollWidth>panel.clientWidth+1 || panel.offsetHeight>540)
       throw Error("Graphic exceeds safe area: shorten text");
   }
-  const stats={width:360,height:640,captions:0,ltr_runs:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
+  function arrange(event) {
+    const panel=event?.panel;
+    document.body.classList.toggle("lower",!panel && p.layout==="lower");
+    main.classList.toggle("duo",!!panel);
+    for(const node of [captions,visual]) {
+      for(const key of ["left","right","top","bottom","width","maxWidth","scale","transformOrigin"])
+        node.style[key]="";
+    }
+    divider.hidden=!panel;
+    if(panel) {
+      const {x,y,w,h}=panel;
+      const compact=h<=650;
+      const horizontal=w===W;
+      divider.style.cssText=horizontal?
+        "width:100%;height:5px;left:0;top:"+(y?y:h-5)+"px":
+        "height:100%;width:5px;top:0;left:"+(x?x:w-5)+"px";
+      Object.assign(captions.style,{top:"auto",left:x+"px",right:(W-x-w)+"px",maxWidth:(w*.87)+"px",
+        bottom:(H-y-h+(compact?24:56))+"px"});
+    }
+    build(event);
+    const card=visual.firstElementChild;
+    if(panel && card && !event.box) {
+      const {x,y,w,h}=panel;
+      const reserve=h<=650?164:265;
+      const available=h-reserve;
+      const scale=Math.min(1.13,(w-90)/card.offsetWidth,(available-42)/card.offsetHeight);
+      Object.assign(visual.style,{left:(x+(w-W)/2)+"px",right:"auto",width:W+"px",
+        top:(y+(available-card.offsetHeight*scale)/2)+"px",scale:String(scale),transformOrigin:"50% 0"});
+    }
+  }
+  const stats={width:W/3,height:H/3,captions:0,ltr_runs:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
   const seen=new Set();
   window.phoneReport=()=>stats;
   function assess(group, event, frame) {
@@ -151,15 +188,15 @@ async function setup(p, face) {
       seen.add(key);
       stats.flags.push({frame,anchor:group.words[0].ids[0],reason,font_px:px,chars_per_sec:rate});
     };
-    if(group!==prevGroup) {
-      stats.captions++;
+    if(group!==prevGroup || event!==prevEvent) {
+      if(group!==prevGroup) stats.captions++;
       const boxes=[...captions.querySelectorAll(".word")];
       if(boxes.length!==group.words.length || boxes.some((box,i)=>box.textContent!==group.words[i].text))
         flag("caption content");
       let previous;
       for(const [i,box] of boxes.entries()) {
         if(!group.words[i].ltr) { previous=null; continue; }
-        if(!previous) stats.ltr_runs++;
+        if(!previous && group!==prevGroup) stats.ltr_runs++;
         const rect=box.getBoundingClientRect();
         if(getComputedStyle(box).direction!=="ltr" ||
            (previous && Math.abs(rect.top-previous.top)<1 && rect.left<previous.right-1))
@@ -178,8 +215,8 @@ async function setup(p, face) {
       const area=visual.firstElementChild?.getBoundingClientRect();
       let top=area?.top, bottom=area?.bottom;
       if(["inset","focus","board"].includes(event.kind)) {
-        top=event.box.y*p.height/1920;
-        bottom=top+(event.box.h+(event.label?92:0))*p.height/1920;
+        top=event.box.y*p.height/H;
+        bottom=top+(event.box.h+(event.label?92:0))*p.height/H;
       }
       if(top<rect.bottom && bottom>rect.top) flag("graphic overlap");
     }
@@ -197,7 +234,8 @@ async function setup(p, face) {
     const key=[group?.start,active,event?.start,phase,progress,mask?frame:null].join("/");
     if (key===prevKey) return false;
     prevKey=key;
-    if(group!==prevGroup) {
+    if(prevEvent!==event) arrange(event);
+    if(group!==prevGroup || event!==prevEvent) {
       captions.replaceChildren();
       captions.hidden=!group;
       if(group) {
@@ -212,13 +250,12 @@ async function setup(p, face) {
           wordBox.dir=latin(w)?"ltr":"auto";
         }
         captions.style.fontSize="";
-        fit(captions,p.layout==="lower"?218:280);
+        fit(captions,event?.panel?(event.panel.h<=650?130:192):p.layout==="lower"?218:280);
       }
     }
     captions.style.setProperty("--rise",(-8*Math.sin(.66*Math.PI*progress))+"px");
     captions.style.setProperty("--draw",String(.15+.85*progress));
     captions.querySelectorAll(".word").forEach((w,i)=>w.classList.toggle("on",i===active));
-    if(prevEvent!==event) { build(event); prevEvent=event; }
     visual.style.maskImage=mask?"url(data:image/png;base64,"+mask+")":"none";
     if(event) {
       const ease=1-(1-phase)**3;
@@ -227,6 +264,7 @@ async function setup(p, face) {
       visual.style.transform="translateY("+((1-ease)*16)+"px)";
     }
     if(p.phone_review) assess(group,event,frame);
+    prevEvent=event;
     prevGroup=group;
     return true;
   };

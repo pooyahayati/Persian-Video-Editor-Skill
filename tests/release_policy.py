@@ -58,9 +58,11 @@ tests/package_check.py
 tests/rehearse_upgrade.py
 tests/release_061.py
 tests/release_070.py
+tests/release_110.py
 tests/release_beta.py
 tests/release_policy.py
 tests/smoke.py
+tests/test_110.py
 tests/test_direction.py
 tests/test_editor.py
 tests/test_field.py

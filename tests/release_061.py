@@ -218,7 +218,7 @@ class ReleaseChecks(unittest.TestCase):
     def test_render_refreshes_decisions_without_changing_original(self):
         self.tracks([440],0)
         save(self.words,[dict(w=w,s=i*.4,e=i*.4+.34) for i,w in enumerate("گام اول ذخیره کن.".split())])
-        p=self.plan("اصلاح","--director","auto")
+        p=self.plan("اصلاح","--director","auto","--reviewed")
         data=read(p/"edit.json")
         data["corrections"]=[dict(ids=["w3"],text="بارگذاری")]
         save(p/"edit.json",data)
