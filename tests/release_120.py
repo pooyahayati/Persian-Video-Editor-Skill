@@ -10,8 +10,9 @@ from release_110 import read, check_pixels
 
 
 def drive(mode,*args):
+    rendering=[] if args[0]=="plan" else ["--width","360"]
     proc=subprocess.Popen([sys.executable,"-B","-X","utf8",ENTRY,*args,
-                           "--interactive","--no-browser","--width","360"],
+                           "--interactive","--no-browser",*rendering],
                           stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     try:
         private=proc.stdout.readline()
@@ -135,6 +136,20 @@ def main():
         cli("brief",src,"--output",template)
         assert read(template)["settings"]["orientation"]=="landscape"
         cli("brief",src,"--output",template,fail=True)
+        # A raw recording opens the form before any transcription or project writes.
+        drive("bare","plan",src,root/"cancelled","--model",root/"unused-model")
+        assert not (root/"cancelled").exists()
+        # The agent overlays only supplied choices on a source-bound template.
+        partial=read(template)
+        known=dict(style="educational",orientation="portrait",speaker_position="top",sound_effects=False)
+        partial["settings"].update(known)
+        draft=root/"partial.json"
+        draft.write_text(json.dumps(partial),encoding="utf8")
+        planned=root/"planned"
+        drive("partial","plan",src,planned,"--words",words,"--brief",draft)
+        saved=read(planned/"edit-brief.json")["settings"]
+        assert all(saved[k]==v for k,v in dict(known,destination="course",approval="preview").items())
+        assert not list((planned/"renders").glob("*/video.mp4"))
         project=root/"lesson"
         doc=browser(src,project,words)
         replay(root,src,words,doc)

@@ -71,8 +71,13 @@ def validate(files):
           version==lock["version"]==lock["packages"][""]["version"] and
           f'  version: "{version}"' in header[1].splitlines() and
           meta["dependencies"]==lock["packages"][""]["dependencies"],"Version or lock mismatch")
-    check(skill("assets/Vazirmatn-VF.woff2").startswith(b"wOF2") and
-          b"$persian-video-editor" in skill("agents/openai.yaml"),"Missing font or invocation")
+    check(skill("assets/Vazirmatn-VF.woff2").startswith(b"wOF2"),"Missing font")
+    prompt="با $persian-video-editor این ویدیو رو ادیت کن"
+    prompts=[line.strip() for line in skill("agents/openai.yaml").decode().splitlines()
+             if line.strip().startswith("default_prompt:")]
+    check(prompts==[f'default_prompt: "{prompt}"'] and prompt in header[2],"Unexpected default edit request")
+    for doc in ("README.md",SKILL+"references/intake.md"):
+        check(prompt in files[doc].decode().replace("`",""),"Missing starter in "+doc)
     for name, body in files.items():
         if not name.endswith(".md"):
             continue

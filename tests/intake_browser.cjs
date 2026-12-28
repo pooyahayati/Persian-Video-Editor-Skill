@@ -53,6 +53,25 @@ if(!offline){
     assert.deepEqual(errors,[]);
     assert.equal(await page.$eval('#summaryBtn',el=>el.disabled),false);
     assert.equal(await page.$eval('select[name=reference]',el=>el.options[1].disabled),true);
+    if(['bare','partial'].includes(process.argv[2])){
+      const partial=process.argv[2]==='partial';
+      assert.equal(await page.$eval('select[name=look]',el=>el.value),partial?'educational':'auto');
+      assert.equal(await page.$eval('input[name=shape]:checked',el=>el.value),partial?'portrait':'landscape');
+      assert.equal(await page.$eval('input[name=approval]:checked',el=>el.value),'preview');
+      if(partial){
+        assert.equal(await page.$eval('select[name=audioFx]',el=>el.value),'none');
+        await choose('channel','course');
+        await submit();
+        await check('#plan #apply[hidden]:enabled');
+        assert.match(await page.$eval('#status',el=>el.textContent),/طرح و تنظیمات/);
+      }else{
+        await page.click('#cancel');
+        await check('#plan[open] #apply[hidden]:enabled');
+        assert.match(await page.$eval('#status',el=>el.textContent),/خروجی نهایی ساخته نشد/);
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv[2]==='questions'){
       await require('./lesson_browser.cjs').author(page,{choose,clickRadio,submit,check});
       assert.deepEqual(errors,[]);
