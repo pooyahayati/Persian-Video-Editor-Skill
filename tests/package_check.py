@@ -61,6 +61,9 @@ def validate(files):
                 SKILL+"references/release.md",SKILL+"references/intake.md",SKILL+"references/panels.md",
                 SKILL+"references/lesson.md"):
         check(version in files[doc].decode(),"Missing release version in "+doc)
+    badge=version.translate(str.maketrans("0123456789.","۰۱۲۳۴۵۶۷۸۹٫"))
+    check(f'تدوین محلی · {badge}</div>' in skill("assets/intake.html").decode("utf8"),
+          "Intake version does not match the skill package")
     description = re.search(r"^description: (.+)$",header[1],re.M)
     check(description and 1<=len(description[1])<=1024 and not re.search("[<>]",description[1]),
           "Bad skill description")
