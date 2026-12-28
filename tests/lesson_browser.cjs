@@ -110,6 +110,21 @@ async function offline(page,url){
       return;
     }
     assert.equal(await page.$eval('.quizStops',n=>n.children.length),3);
+    assert.deepEqual(await page.evaluate(()=>{
+      // A timeupdate may reach duration one tick before the native ended transition.
+      const host=document.createElement('section');
+      const player=Object.assign(new EventTarget(),{
+        currentTime:4,duration:4,ended:false,seeking:false,paused:false,pause(){this.paused=true}
+      });
+      const stop=mountQuestions(player,host,[{at:4,prompt:'آخر',options:['الف','ب']}]);
+      player.dispatchEvent(new Event('timeupdate'));
+      const before=[player.paused,host.querySelector('.quizCard').hidden];
+      player.ended=player.paused=true;
+      player.dispatchEvent(new Event('ended'));
+      const after=host.querySelector('.quizCard').hidden;
+      stop();
+      return [...before,after];
+    }),[false,true,false]);
     await page.$eval('video',v=>{v.muted=true});
     await play();await visible(first);
     assert.ok(Math.abs((await time())-.94)<.2,'Pause near the real word end');

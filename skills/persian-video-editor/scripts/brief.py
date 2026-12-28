@@ -317,7 +317,8 @@ def current(root,data):
     if not path.exists():
         require("settings" not in data,"تنظیمات این پروژه پیدا نشد. پروندهٔ اصلی را بازیابی کنید.")
         return None
-    require(not path.is_symlink() and path.resolve().parent==root,"مسیر تنظیمات نامعتبر است.")
+    # The Windows temp directory can use an 8.3 alias even when resolve() expands it.
+    require(not path.is_symlink() and path.resolve().parent==root.resolve(),"مسیر تنظیمات نامعتبر است.")
     return unpack(load(path),data["source"]["sha256"])
 
 
@@ -342,7 +343,7 @@ def verify_preview(root,name,key,lesson_hash=None):
     from media_tools import file_id
     require(isinstance(name,str) and re.fullmatch(r"[a-z]+-[a-f0-9]{8}",name),"شناسهٔ پیش‌نمایش نامعتبر است.")
     path=root/"preview"/name
-    require(path.resolve().parent==root/"preview","مسیر پیش‌نمایش نامعتبر است.")
+    require(path.resolve().parent==root.resolve()/"preview","مسیر پیش‌نمایش نامعتبر است.")
     require((path/"approval.json").is_file(),"این نمونه کامل نیست. پیش‌نمایش کامل را دوباره بسازید.")
     proof=load(path/"approval.json")
     if lesson_hash is not None:

@@ -86,7 +86,7 @@ function mountQuestions(video,host,rows){
     feedback.scrollIntoView({block:'nearest'});
   }
   function show(index){
-    video.pause();
+    if(!video.paused&&!video.ended)video.pause();
     if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{});
     if(document.pictureInPictureElement===video)document.exitPictureInPicture().catch(()=>{});
     active=index;next=index+1;
@@ -111,7 +111,9 @@ function mountQuestions(video,host,rows){
   }
   function check(){
     if(!enabled.checked||jumping||video.seeking||active!==-1||next>=rows.length)return;
-    if(video.currentTime>=rows[next].at||video.ended)show(next);
+    // Pausing exactly at duration can suppress the browser's ended transition.
+    // Wait for that transition before showing a terminal question during playback.
+    if(video.ended||(video.currentTime<video.duration&&video.currentTime>=rows[next].at))show(next);
   }
   function step(){
     check();

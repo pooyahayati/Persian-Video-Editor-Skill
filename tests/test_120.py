@@ -66,6 +66,27 @@ class Brief(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     brief.verify_preview(root,name,key)
 
+    def test_project_path_alias_keeps_brief_and_preview_bound_to_original(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t)
+            sub=root/"nested"
+            sub.mkdir()
+            alias=sub/".."
+            key="a"*64
+            doc=brief.document(settings(),key)
+            brief.atomic_save(root/"edit-brief.json",doc)
+            self.assertEqual(brief.current(alias,dict(source=dict(sha256=key))),doc["settings"])
+            preview=root/"preview"/"minimal-12345678"
+            preview.mkdir(parents=True)
+            (preview/"video.mp4").write_bytes(b"fixture")
+            from media_tools import file_id
+            brief.atomic_save(preview/"approval.json",dict(key=key,video=file_id(preview/"video.mp4")))
+            brief.verify_preview(alias,preview.name,key)
+            with self.assertRaises(ValueError):
+                brief.verify_preview(alias,"../"+preview.name,key)
+            with self.assertRaises(ValueError):
+                brief.verify_preview(alias,preview.name,"b"*64)
+
     def test_full_style_and_geometry_matrix(self):
         for goal,style in brief.GOALS.items():
             self.assertEqual(brief.options(settings(goal=goal))["style"],style)
