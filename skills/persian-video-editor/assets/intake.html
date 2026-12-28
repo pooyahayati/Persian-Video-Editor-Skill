@@ -1,0 +1,109 @@
+<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تدوینگر فارسی • پیش از تدوین</title>
+<link rel="stylesheet" href="/form.css"><script src="/form.js" defer></script></head>
+<body><header><div class="brand"><div class="mark"><svg width="26" height="26" viewBox="0 0 32 32" fill="none"><rect x="5" y="3" width="22" height="26" rx="6" stroke="currentColor" stroke-width="2.6"/><path d="M5 18H27" stroke="currentColor" stroke-width="2.6"/><path d="M13 7L21 11.5L13 16Z" fill="#fff5df"/><path d="M11 23h10" stroke="#ffce72" stroke-width="2.5" stroke-linecap="round"/></svg></div>تدوینگر ویدیوهای فارسی</div><div class="badge">تدوین محلی · ۱٫۲٫۰</div></header>
+<div id="notice" role="alert" hidden></div>
+<main><form id="intake" autocomplete="off" inert>
+<p id="sourceInfo" class="note"><bdi id="sourceName"></bdi> · <span id="seconds"></span></p>
+<h1 id="settings">ویدیو را چطور تدوین کنیم؟</h1>
+<p class="lead"><span id="purpose">اثر انتخاب‌ها را روی مثال ۱۴ ثانیه‌ای ببین. بعد، برنامهٔ تدوین ویدیوی خودت را بررسی کن.</span> <a class="mobileJump" href="#lab">رفتن به نمونه ↓</a></p>
+<fieldset><legend>هدف اصلی ویدیو چیست؟</legend><div class="seg">
+<label><input name="goal" type="radio" value="explain" checked><span class="i"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18H15M10 21H14M8 15C8 13 5 12 5 8A7 7 0 0 1 19 8C19 12 16 13 16 15Z"/></svg>توضیح مفهوم</span></label>
+<label><input name="goal" type="radio" value="howto"><span class="i"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 5l1 1 2-2M3 11l1 1 2-2M3 17l1 1 2-2"/></svg>آموزش عملی</span></label>
+<label><input name="goal" type="radio" value="talk"><span class="i"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5Q2 3 2 6V15Q2 18 5 18H7V22L13 18H19Q22 18 22 15V6Q22 3 19 3M7 9h10M7 13h6"/></svg>گفت‌وگو</span></label>
+</div></fieldset>
+<div class="rows">
+<label class="field"><span class="lbl">مخاطب کیست؟</span><select name="audience"><option value="basic">تازه‌کارها</option><option value="general" selected>عموم مخاطبان</option><option value="advanced">مخاطبان حرفه‌ای</option></select></label>
+<label class="field"><span class="lbl">کجا پخش می‌شود؟</span><select name="channel"><option value="reel">ویدیوی کوتاه</option><option value="course">درس ویدیویی</option><option value="web">درس با متن قابل کلیک</option></select></label>
+</div>
+<label class="field"><span class="lbl">مخاطب در پایان چه چیزی یاد بگیرد یا انجام دهد؟ <span class="faint">اختیاری</span></span>
+<input id="message" name="takeaway" type="text" maxlength="160" placeholder="مثلاً بداند چه زمانی از هوش مصنوعی کمک بگیرد."></label>
+<div class="rows compact">
+<label class="field"><span class="lbl">سبک تدوین</span><select name="look" aria-describedby="styleHelp"><option value="auto">پیشنهاد بر اساس هدف</option><option value="educational">آموزشی</option><option value="minimal">ساده</option><option value="energetic">پرریتم</option><option value="lecture">درس‌گفتار</option><option value="workshop">کارگاه</option><option value="documentary">مستند</option><option value="spotlight">برجسته</option></select></label>
+<label class="field"><span class="lbl">زیرنویس فارسی</span><select name="cc"><option value="synced">تأکید روی واژهٔ جاری</option><option value="simple">ساده و بدون تأکید</option><option value="sidecar">فقط فایل جداگانه</option><option value="none">بدون زیرنویس تازه</option></select></label></div>
+<p id="styleHelp" aria-live="polite"></p>
+<fieldset><legend>اندازهٔ قاب</legend><div class="seg">
+<label><input name="shape" type="radio" value="portrait" checked><span><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/></svg>عمودی <bdi dir="ltr">۹:۱۶</bdi></span></label>
+<label><input name="shape" type="radio" value="landscape"><span><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/></svg>افقی <bdi dir="ltr">۱۶:۹</bdi></span></label></div></fieldset>
+<fieldset><legend>توضیح تصویری کجا دیده شود؟</legend><div class="seg">
+<label><input type="radio" name="layout" value="adaptive" checked><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3H19V21H5ZM5 12H19M10 16.5h4"/></svg>دونیمه در لحظهٔ نیاز</span></label>
+<label><input type="radio" name="layout" value="single"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3H19V21H5ZM10 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M9 14q3-5 6 0M8 18h8"/></svg>گوینده در تمام قاب</span></label>
+</div><div class="rows compact" id="splitOptions" style="margin-top:14px"><label class="field"><span class="lbl">سهم گوینده از قاب</span><select name="ratio"><option value="40">۴۰ درصد</option><option value="41">۴۱ درصد</option><option value="42">۴۲ درصد</option><option value="43">۴۳ درصد</option><option value="44">۴۴ درصد</option><option value="45">۴۵ درصد</option><option value="46">۴۶ درصد</option><option value="47">۴۷ درصد</option><option value="48">۴۸ درصد</option><option value="49">۴۹ درصد</option><option value="50" selected>۵۰ درصد</option><option value="51">۵۱ درصد</option><option value="52">۵۲ درصد</option><option value="53">۵۳ درصد</option><option value="54">۵۴ درصد</option><option value="55">۵۵ درصد</option><option value="56">۵۶ درصد</option><option value="57">۵۷ درصد</option><option value="58">۵۸ درصد</option><option value="59">۵۹ درصد</option><option value="60">۶۰ درصد</option></select></label><label class="field"><span class="lbl">جای گوینده</span><select name="side"><option value="top">بالا</option><option value="bottom">پایین</option><option value="right" disabled hidden>راست</option><option value="left" disabled hidden>چپ</option></select></label></div><p id="layoutHelp" aria-live="polite"></p></fieldset>
+<div class="rows">
+<label class="field"><span class="lbl">مدت ویدیوی نهایی</span><select name="lengthMode"><option value="preserve">حفظ زمان اصلی</option><option value="trim">کوتاه کردن سکوت‌ها</option><option value="target">مدت دلخواه…</option></select></label>
+<label class="field"><span class="lbl">افکت صوتی</span><select name="audioFx"><option value="sparse">فقط در لحظه‌های مهم</option><option value="none">صدای اصلی بدون افکت</option></select></label>
+</div>
+<label class="ck" id="keepRow"><input type="checkbox" name="keepPauses" checked>مکث‌های اصلی را حفظ کن.</label>
+<p id="cutInfo" class="note" hidden>فقط سکوت‌های مشخص‌شده بین واژه‌ها کوتاه می‌شوند. اگر مکث‌ها برایت مهم‌اند، حفظ زمان اصلی را انتخاب کن.</p>
+<label class="field" hidden id="targetField"><span class="lbl">مدت مدنظر به ثانیه</span><input type="text" name="target" maxlength="5" inputmode="numeric" placeholder="مثلاً ۶۰" disabled><small id="durationNote">فقط از سکوت‌های شناسایی‌شده کم می‌شود. هیچ واژه‌ای برای رسیدن به زمان هدف حذف نمی‌شود.</small></label>
+<fieldset><legend>پیش از خروجی چه کار کنیم؟</legend><div class="seg">
+<label><input type="radio" name="approval" value="preview" checked><span>اول نمونه را تأیید کنم</span></label>
+<label><input type="radio" name="approval" value="auto"><span>با همین تنظیمات ادامه بده</span></label>
+</div></fieldset>
+<details><summary>تنظیم دقیق قاب، برش، مرجع و محدودیت‌ها</summary>
+<label class="field"><span class="lbl">زیرنویس روی ویدیوی اصلی</span><select name="burnt"><option value="unknown">برای بازبینی مشخص شود</option><option value="present">دارد</option><option value="none">ندارد</option></select></label>
+<p id="captionWarning" hidden>زیرنویس تازه در بالای قاب قرار می‌گیرد. اگر نوشتهٔ قبلی مزاحم است، فقط فایل جداگانه را انتخاب کن.</p>
+<div class="rows"><label class="field"><span class="lbl">زمان توضیح تصویری</span><select name="directionMode"><option value="semantic">براساس معنای گفتار</option><option value="restricted">فقط مواردی که می‌نویسم</option></select></label>
+<label class="field"><span class="lbl">ویدیوی مرجع</span><select name="reference"><option value="none">مرجع ندارم</option><option value="pace">فقط ریتم را الگو بگیر</option><option value="framing">فقط قاب‌بندی را الگو بگیر</option><option value="captions">سبک زیرنویس را بررسی کن</option></select></label></div>
+<p class="note" hidden id="refNote">فقط ویژگی انتخاب‌شده از مرجع محلی گرفته می‌شود.</p>
+
+<label class="field" id="phraseBox" hidden><span class="lbl">عبارت‌های عین گفتار، هرکدام در یک سطر</span><textarea rows="3" name="phrases" maxlength="720" placeholder="حداکثر ۲۰ عبارت، هرکدام تا ۳۵ نویسه."></textarea></label>
+<p id="refUnavailable" class="note">مرجعی به این پروژه پیوست نشده است.</p>
+<label class="ck"><input type="checkbox" name="noZoom">نمای نزدیک دیجیتال نساز.</label>
+<label class="field"><span class="lbl">یادداشت برای بازبینی عامل</span><textarea rows="2" name="notes" placeholder="مثلاً نام محصول را با صدای اصلی تطبیق بده." maxlength="360"></textarea></label>
+</details>
+<div class="actions"><button type="submit" class="primary" id="summaryBtn" disabled>دیدن برنامهٔ تدوین <span aria-hidden="true">←</span></button><button type="reset" class="plain">حالت اولیه</button><button type="button" class="plain" id="cancel">انصراف</button></div>
+<p class="note">تنظیمات فقط روی همین دستگاه ذخیره می‌شوند. پیام پایانی و یادداشت‌ها برای بررسی عامل ثبت می‌شوند. برای محدود کردن تصویرها، عبارت‌های عین گفتار را بنویس.</p>
+</form>
+<aside class="lab" id="lab" aria-labelledby="sampleLabel"><div class="pin">
+<div class="labTitle"><span id="sampleLabel">نمونهٔ تدوین</span><small id="sampleMeta">عمودی · ۱۴ ثانیه · بی‌صدا</small></div>
+<div class="screen split" id="screen"><div class="face"><svg viewBox="0 0 360 446" role="img" aria-label="تصویرسازی گویندهٔ نمونه">
+<defs>
+<linearGradient id="coat" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#214356"/><stop offset="1" stop-color="#071624"/></linearGradient>
+<linearGradient id="skin" x1=".1" y1=".1" x2=".95" y2=".75"><stop stop-color="#ffce9c"/><stop offset=".7" stop-color="#eea173"/><stop offset="1" stop-color="#c47554"/></linearGradient>
+</defs>
+<path d="M-23 447L-10 325Q-1 277 51 262L131 231H228L318 263Q360 279 373 326L386 447Z" fill="url(#coat)"/>
+<path d="M134 174L127 247L177 311L236 247L224 167" fill="url(#skin)"/><path d="M133 182Q152 223 218 206L230 224Q190 264 130 225Z" fill="#b86548"/>
+<path d="M126 239L178 307L135 296L80 264L98 232Z" fill="#102e40"/><path d="M230 229L273 249L238 291L182 307Z" fill="#0b2335"/>
+<path d="M128 215L105 224L80 256L121 297L139 273L178 313L151 265Z" fill="#2d5364"/>
+<path d="M229 214L252 226L278 258L236 298L218 271L178 313L206 257Z" fill="#1e4558"/>
+<path d="M179 302V440" stroke="#092434" stroke-width="8"/><path d="M184 312V443" stroke="#315060" stroke-width="2"/>
+<path d="M110 113Q83 99 90 132T112 159M245 110Q271 92 266 129T247 160" fill="#dc845c" stroke="#a96040" stroke-width="2.4"/>
+<path d="M108 88Q103 39 171 36Q252 31 251 98L244 161Q236 192 208 208L183 217Q153 215 128 191Q110 174 109 150Z" fill="url(#skin)"/>
+<path d="M210 59Q241 72 236 113L227 161L207 191L184 212L220 201L242 173L253 85Z" fill="#c47655" opacity=".39"/>
+<path d="M108 142Q101 121 101 98Q82 47 115 40Q122 13 158 16C180 2 202 20 231 7Q247 5 241 27Q271 33 255 80L250 123L240 144L238 98Q229 89 232 68Q209 79 175 66Q143 59 129 76L120 87L115 149Z" fill="#112735"/>
+<path d="M110 76C120 51 145 38 181 43Q226 51 241 23Q215 35 189 27Q141 15 110 52Z" fill="#294556"/>
+<path d="M106 119L117 127L127 161Q143 184 154 168C166 155 193 156 206 168Q212 182 229 166L241 129L249 124L244 171Q242 194 216 210L194 223Q179 229 162 220L137 205Q113 188 110 161Z" fill="#1e3037"/>
+<path d="M159 177Q181 182 201 175Q186 203 159 177Z" fill="#773435"/><path d="M164 178Q184 181 196 177L192 182Q175 186 164 178" fill="#fff5df"/>
+<path d="M177 118L168 146Q172 153 186 149" fill="none" stroke="#b46046" stroke-linecap="round" stroke-width="3"/>
+<path d="M123 101Q136 92 155 99M197 99Q216 91 227 101" stroke="#302927" stroke-width="7" stroke-linecap="round" fill="none"/>
+<g fill="#fff5e3"><ellipse cx="145" cy="122" rx="13" ry="7"/><ellipse cx="212" cy="122" rx="13" ry="7"/></g>
+<g fill="#243033"><ellipse cx="148" cy="122" rx="6" ry="7"/><ellipse cx="209" cy="122" rx="6" ry="7"/></g>
+<g fill="white"><circle cx="150" cy="120" r="2"/><circle cx="211" cy="120" r="2"/></g>
+<g stroke="#142c3d" stroke-width="5" fill="#c9f8ec" fill-opacity=".08"><path d="M113 111Q135 103 165 111Q171 149 143 149Q117 149 113 111Z"/><path d="M190 111Q218 104 244 111Q241 150 215 149Q188 149 190 111Z"/><path d="M165 115Q176 108 190 115M113 113L102 107M244 114L255 107" fill="none"/></g>
+<g transform="translate(210 299) rotate(23)"><rect x="-15" y="-6" width="27" height="41" rx="8" fill="#061521"/><circle cx="-2" cy="7" r="9" fill="#203647"/><circle cx="-2" cy="26" r="2.7" fill="#7ffff0"/></g><path d="M49 328L69 426M304 329L288 439" stroke="#163447" stroke-width="6" fill="none"/></svg></div>
+<div class="board" id="board">
+<div class="eyebrow" id="eyebrow">یک تشبیه</div>
+<h3 id="cardTitle"></h3><div class="diagram" id="pic"></div>
+</div>
+<div class="caption" id="caption"></div></div>
+<div class="scrub"><button id="play" type="button" aria-label="پخش نمونه"><svg viewBox="0 0 24 24" height="22" width="22"><path id="playIcon" fill="currentColor" d="M6 3L21 12L6 21Z"/></svg></button>
+<input type="range" min="0" max="14" step=".05" value="6.8" id="time" aria-label="زمان پخش نمونه"><time id="timer">۰۰:۰۶ / ۰۰:۱۴</time></div>
+<div class="beats"><button type="button" data-t="1.2">آغاز <small>۰ تا ۳ ثانیه</small></button><button type="button" data-t="6.8" id="middle">توضیح <small>۳ تا ۱۱ ثانیه</small></button><button type="button" data-t="12.1">پایان <small>۱۱ تا ۱۴ ثانیه</small></button></div>
+<p id="helper"></p><a class="mobileJump" href="#settings">بازگشت به تنظیمات ↑</a>
+</div></aside></main>
+<dialog id="plan" aria-labelledby="plTitle"><h2 id="plTitle">برنامهٔ تدوین <button id="close" type="button">بستن</button></h2>
+<p id="summary"></p><p id="next"></p>
+<div id="proof" hidden>
+<video id="video" controls playsinline preload="auto" aria-label="پیش‌نمایش ویدیوی شما"></video>
+</div>
+<section id="outcome" hidden aria-label="نتیجهٔ اجرای تنظیمات"><p id="effective"></p><ul id="warnings"></ul></section>
+<p role="status" id="status" aria-live="polite"></p>
+<div class="actions">
+<button type="button" class="primary" id="apply">ساخت پیش‌نمایش</button>
+<button type="button" class="primary" id="approve" hidden>تأیید همین نمونه و ساخت خروجی</button>
+<button type="button" class="plain" id="revise" hidden>اصلاح تنظیمات</button>
+<button type="button" class="plain" id="download">دریافت تنظیمات</button>
+<button type="button" class="plain" id="copy">کپی متن</button>
+<button type="button" class="plain" id="cancelReview" hidden>لغو خروجی</button>
+</div></dialog></body></html>

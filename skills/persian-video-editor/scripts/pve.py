@@ -1,5 +1,6 @@
 """Persian Video Editor. All media stays in the caller's project directory."""
 import argparse
+import brief
 import html
 import json
 from pathlib import Path
@@ -62,6 +63,12 @@ def apply_framing(data,args):
 
 def prepare(args):
     folder, source = args.project.resolve(), args.video.resolve(strict=True)
+    settings=getattr(args,"settings",None)
+    if settings:
+        args=argparse.Namespace(**{**vars(args),**brief.options(settings)})
+        args.director=args.director or ("auto" if args.reviewed else "suggest")
+    elif not args.style:
+        args.style=STYLES[0]
     require(source.is_file(), "Expected an input video")
     require(not folder.exists(), "Use a new project directory. Reuse an existing one with render.")
     require(not args.dialogue or args.model, "--dialogue requires --model for local alignment")
@@ -74,7 +81,7 @@ def prepare(args):
             "Landscape uses stable framing. Omit portrait tracking and lower layout.")
     profile = (analyze_reference(args.reference) if args.reference else
                checked_profile(read(args.profile)) if args.profile else {})
-    look = resolve(args.style, profile, args.motion, args.accent)
+    look = resolve(args.style, {} if settings else profile, args.motion, args.accent)
     style = look["style"]
     info = probe(source)
     audio = choose_audio(source, info, args.audio_track)
@@ -123,6 +130,13 @@ def prepare(args):
     data.update(orientation=geometry["orientation"],composition=geometry["composition"],
                 transcript_reviewed=args.reviewed,
                 require_direction=bool(args.director or geometry["composition"]["enabled"]))
+    if args.reference:
+        reference=probe(args.reference,require_audio=False)
+        w,h=reference["width"],reference["height"]
+        data["reference_aspect"]=h/w if reference["rotation"]%180 else w/h
+    if settings:
+        require(args.source_key==data["source"]["sha256"],"فایل ورودی عوض شده است. فرم را دوباره باز کنید.")
+        data=brief.apply(data,settings)
     if args.auto_cues:
         data = legacy_cues(data)
         ideas = data["ideas"]
@@ -139,6 +153,8 @@ def prepare(args):
         print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
     write(folder/"edit.json", data)
+    if settings:
+        write(folder/"edit-brief.json",brief.document(settings,args.source_key))
     if not args.auto_cues:
         print(f"{folder/'edit.json'} | {len(words)} words, {len(data['events'])} selected cues, "
               f"{len(data['review_queue'])} review items")
@@ -226,13 +242,44 @@ v.ontimeupdate=()=>buttons.forEach(b=>b.classList.toggle("active",
 def export(args):
     root = args.project.resolve(strict=True)
     data = read(root/"edit.json")
-    if args.command=="render":
+    saved_settings=brief.current(root,data)
+    settings=getattr(args,"settings",None) or saved_settings
+    approval=getattr(args,"approve_preview",None)
+    if settings:
+        brief.check_options(args)
+        require(not getattr(args,"source_key",None) or args.source_key==data["source"]["sha256"],
+                "تنظیمات با منبع پروژه هم‌خوان نیست.")
+        editorial=("goal","style","viewer","destination","direction","phrases","reference_intent")
+        previous=data.get("settings",{})
+        changed=any(settings[k]!=previous.get(k) for k in editorial)
+        if settings["sound_effects"] and not previous.get("sound_effects",True):
+            changed=True
+        data=brief.apply(data,settings)
+        if changed and not (args.command=="render" and args.reviewed_auto):
+            mode="auto" if data.get("transcript_reviewed") else data.get("director","suggest")
+            data=direct_project(data,mode)
+    elif args.command=="render":
         data = apply_framing(data,args)
-    if args.command == "render" and args.style:
+    if not settings and args.command == "render" and args.style:
         data.update(resolve(args.style, data.get("reference", {})))
     if args.command=="render" and args.reviewed_auto:
         data = direct_project(dict(data, transcript_reviewed=True),"auto")
     data, plan = resolve_project(data)
+    if approval:
+        require(settings and settings["approval"]=="preview" and args.preview is None,
+                "تأیید تنها برای خروجی نهایی در مسیر پیش‌نمایش معتبر است.")
+    key=None
+    if settings:
+        key=brief.approval_key(root,data,plan,args)
+        if settings["approval"]=="preview":
+            if approval:
+                brief.verify_preview(root,approval,key)
+            elif args.preview is None:
+                # A complete reduced-resolution proof includes late visuals and both transitions.
+                args=argparse.Namespace(**{**vars(args),"preview":max(1,plan["frames"]/FPS),"width":540})
+        if args.preview is not None:
+            require(not approval,"برای تأیید، گزینهٔ پیش‌نمایش را بردارید.")
+        brief.audit(plan,settings,preview=args.preview is not None)
     if args.preview is None and data.get("require_direction") and plan["style"] in ("educational","lecture","workshop"):
         if (plan["coverage"] and not any(r["decision"]=="visual" for r in plan["coverage"])
                 and any(r["decision"]=="pending" for r in plan["coverage"])):
@@ -243,6 +290,7 @@ def export(args):
     info = probe(source)
     require(data["source"]["duration"] == info["duration"],
             "Source duration was modified; restore original edit metadata")
+    total_frames=plan["frames"]
     if args.preview is not None:
         plan = preview(plan, args.preview)
     plan["focus_x"] = data.get("focus_x", .5)
@@ -308,26 +356,49 @@ def export(args):
             item = dict(source="warning",anchor=None,reason=warning)
             if item not in plan["review_queue"]:
                 plan["review_queue"].append(item)
+        applied={}
+        if settings:
+            effective=brief.audit(plan,settings,preview=bool(args.preview))
+            doc=brief.document(settings,data["source"]["sha256"])
+            write(pack/"edit-brief.json",doc)
+            applied=dict(applied_settings=effective,brief_fingerprint=brief.fingerprint(doc),
+                         approval="preview" if args.preview else "approved" if approval else "auto")
+            if args.preview and settings["approval"]=="preview" and plan["frames"]==total_frames:
+                write(pack/"approval.json",dict(key=key,video=file_id(pack/"video.mp4")))
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
-        write(pack/"checks.json", dict(media=info, experimental=plan["experimental"], assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
+        write(pack/"checks.json", dict(**applied,media=info, experimental=plan["experimental"], assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
                                        source_review=data.get("review", []),
                                        review_queue=plan["review_queue"],coverage=plan["coverage"],
                                        coverage_scope="full_project",
                                        manual_review=["listen to joins and levels", "inspect text, faces, and charts"]))
-        (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
-        (pack/"review.html").write_text(review_page(plan), encoding="utf8")
+        if plan["caption_mode"]!="none":
+            (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
+        page=review_page(plan)
+        (pack/"review.html").write_text(page, encoding="utf8")
+        if settings and settings["destination"]=="web":
+            title=html.escape(settings["requested_takeaway"] or "درس ویدیویی")
+            (pack/"lesson.html").write_text(page.replace("بازبینی تدوین فارسی",title,2),encoding="utf8")
         target = dest/(plan["style"]+"-"+uuid.uuid4().hex[:8])
+        if settings and not args.preview and settings!=saved_settings:
+            require(brief.current(root,read(root/"edit.json"))==saved_settings,
+                    "تنظیمات در نوبت دیگری تغییر کرد. صفحه را دوباره باز کنید.")
+            brief.atomic_save(root/"edit-brief.json",doc)
         pack.rename(target)
     print(target)
     for warning in plan["warnings"]:
         print(warning, file=sys.stderr)
+    return target
 
 
 def doctor(args):
     for tool in ("node", "ffmpeg", "ffprobe"):
         require(shutil.which(tool), f"Missing {tool}")
         print(tool, shutil.which(tool))
+    from intake import check_assets
+    check_assets()
+    run(["node","--check",str(HERE.parent/"assets/intake.js")],timeout=15)
+    print("Local intake assets and script syntax verified")
     # Use the shipped overlay, local font and real encoders, even without models.
     with tempfile.TemporaryDirectory() as d:
         movie, output = Path(d)/"font.mov", Path(d)/"proof.mp4"
@@ -384,6 +455,9 @@ def main():
     assets.add_argument("files", nargs="+")
     assets.add_argument("--license", required=True, help="Record the actual usage permission or provenance")
     commands.add_parser("styles", help="List local presets as JSON")
+    template=commands.add_parser("brief", help="Create a source-bound settings template without editing media")
+    template.add_argument("video",type=Path)
+    template.add_argument("--output",type=Path,required=True,help="New settings file")
     reference = commands.add_parser("reference", help="Measure the style of a local reference clip")
     reference.add_argument("video", type=Path)
     reference.add_argument("--output", type=Path, help="New portable JSON profile")
@@ -409,6 +483,10 @@ def main():
     for action in ("plan", "render", "edit"):
         sub = commands.add_parser(action)
         framing_options(sub)
+        form=sub.add_argument_group("Persian intake")
+        form.add_argument("--interactive",action="store_true",help="Local Persian intake and approval window")
+        form.add_argument("--brief",type=Path,help="Use a source-bound edit-brief.json")
+        sub.add_argument("--no-browser",action="store_true",help="Print the private local URL without opening it")
         if action != "render":
             sub.add_argument("video", type=Path)
             mode = sub.add_mutually_exclusive_group(required=True)
@@ -430,8 +508,9 @@ def main():
             sub.add_argument("--layout", choices=["classic", "lower"])
             sub.add_argument("--motion", choices=MOTIONS)
         sub.add_argument("project", type=Path)
-        sub.add_argument("--style", choices=(*STYLES,"match"), default=None if action=="render" else STYLES[0])
+        sub.add_argument("--style", choices=(*STYLES,"match"))
         if action=="render":
+            sub.add_argument("--approve-preview",metavar="NAME",help="Approve the unchanged preview folder by name")
             sub.add_argument("--reviewed-auto",action="store_true",
                              help="Experimental. Select visuals after the operator has checked the corrected wording")
         if action != "plan":
@@ -449,6 +528,10 @@ def main():
         print(register(args.project.resolve(strict=True),args.files,args.license))
     if args.command == "doctor":
         doctor(args)
+    if args.command=="brief":
+        source=args.video.resolve(strict=True)
+        write(args.output,brief.document(brief.defaults(probe(source)),file_id(source)))
+        print(args.output)
     if args.command == "styles":
         print(json.dumps(BOOK, ensure_ascii=False, indent=2))
     if args.command == "reference":
@@ -475,6 +558,41 @@ def main():
             sys.exit(2)
     if args.command == "inspect":
         inspect_video(args.video, args.directory.resolve())
+    if args.command in ("plan","edit","render"):
+        require(not args.no_browser or args.interactive,"--no-browser requires --interactive")
+        if args.interactive or args.brief:
+            brief.check_options(args)
+            if args.command=="render":
+                root=args.project.resolve(strict=True)
+                previous=read(root/"edit.json")
+                info=previous["source"]
+                source=Path(info["path"])
+                args.source_key=info["sha256"]
+                saved=brief.current(root,previous)
+                args.has_reference=bool(previous.get("reference"))
+                args.has_framing=bool(previous.get("reference_aspect"))
+            else:
+                require(not args.project.exists(),"برای پروژهٔ موجود از دستور render استفاده کنید.")
+                source=args.video.resolve(strict=True)
+                previous=None
+                args.source_key=file_id(source)
+                args.has_reference=bool(args.reference or args.profile)
+                args.has_framing=bool(args.reference)
+                saved=None
+            if args.brief:
+                saved=brief.unpack(brief.load(args.brief),args.source_key)
+            if args.interactive:
+                if previous is None:
+                    info=probe(source)
+                else:
+                    require(file_id(source)==args.source_key,"ویدیوی پروژه تغییر کرده است. یک طرح تازه بسازید.")
+                args.source_info=dict(name=source.name,seconds=round(info["duration"],1))
+                saved=saved or brief.defaults(info,previous)
+                require(not getattr(args,"approve_preview",None) and getattr(args,"preview",None) is None,
+                        "تأیید و پیش‌نمایش را در صفحهٔ تعاملی انتخاب کنید.")
+                from intake import run
+                return run(args,saved,prepare,export)
+            args.settings=saved
     if args.command in ("plan","edit"):
         prepare(args)
     if args.command in ("render","edit"):

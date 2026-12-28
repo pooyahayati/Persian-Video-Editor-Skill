@@ -174,6 +174,7 @@ async function setup(p, face) {
         top:(y+(available-card.offsetHeight*scale)/2)+"px",scale:String(scale),transformOrigin:"50% 0"});
     }
   }
+  const burned=!["sidecar","none"].includes(p.caption_mode), sync=p.caption_mode!=="simple";
   const stats={width:W/3,height:H/3,captions:0,ltr_runs:0,min_font_px:null,peak_chars_per_sec:0,flags:[]};
   const seen=new Set();
   window.phoneReport=()=>stats;
@@ -224,8 +225,8 @@ async function setup(p, face) {
   let prevGroup, prevEvent, prevKey;
   window.draw = (frame,mask) => {
     const t=frame/p.fps;
-    const group=p.captions.find(c=>c.start<=t && t<c.end);
-    const active=group?.words.findIndex(w=>w.start<=t && t<w.end);
+    const group=burned?p.captions.find(c=>c.start<=t && t<c.end):undefined;
+    const active=sync?group?.words.findIndex(w=>w.start<=t && t<w.end):-1;
     const event=p.events.find(e=>!["zoom","subject"].includes(e.kind)
       && e.start<=t+1e-9 && t+1e-9<e.end);
     const phase=event?Math.min(1,(t-event.start)*7):0;

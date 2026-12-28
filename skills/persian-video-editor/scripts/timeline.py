@@ -474,12 +474,44 @@ def build_timeline(project):
     require(not tracking or project.get("fit", "crop") == "crop", "Clear tracking before using contain")
     mapped = {w["id"]: w for w in words}
     events, warnings = [], []
+    # A fully removed correction becomes dormant. A partially removed merge
+    # cannot safely be attached to a subset of its original words.
+    corrections = project.get("corrections", [])
+    require(isinstance(corrections,list), "corrections باید فهرست اصلاحات باشد.")
+    applicable = []
+    original = {w["id"] for w in project["words"]}
+    for index, row in enumerate(corrections):
+        ids = row.get("ids") if isinstance(row,dict) else None
+        require(isinstance(ids,list) and ids and all(isinstance(s,str) and s in original for s in ids),
+                f"corrections[{index}].ids نامعتبر است.")
+        if not any(wid in mapped for wid in ids):
+            warnings.append(f"اصلاح متن {ids[0]} در بازهٔ حذف‌شده قرار دارد.")
+            continue
+        require(all(wid in mapped for wid in ids), f"corrections[{index}] از مرز برش می‌گذرد.")
+        applicable.append(row)
+    groups = captions(words, applicable, style, {w["id"]:w["text"] for w in project["words"]})
+    if project.get("phrases") is not None:
+        groups = rephrase(groups, project["phrases"], project["words"])
+    settings=project.get("settings",{})
+    if "settings" in project:
+        from brief import validate, triggers
+        settings=validate(settings)
+        permitted=triggers(groups,settings["phrases"])
     validate_events(project.get("events"), project["words"])
     for raw in project["events"]:
         word = mapped.get(raw["anchor"])
         if not word:
             warnings.append(f"رویداد واژهٔ {raw['anchor']} به علت برش کنار گذاشته شد.")
             continue
+        if not settings.get("allow_zoom",True) and raw["kind"]=="zoom":
+            warnings.append(f"نمای نزدیک {raw['anchor']} طبق تنظیمات کنار گذاشته شد.")
+            continue
+        if (settings.get("direction")=="restricted" and raw["kind"]!="subject"
+                and raw["anchor"] not in permitted):
+            warnings.append(f"رویداد {raw['anchor']} خارج از عبارت‌های انتخاب‌شده بود.")
+            continue
+        if not settings.get("sound_effects",True) and raw.get("sound"):
+            raw={k:v for k,v in raw.items() if k!="sound"}
         length = raw.get("duration", 1.6)
         end = min(frames/FPS, word["start"] + length)
         if options["enabled"] and raw.get("split",True) and raw["kind"] not in ("zoom","subject","backdrop"):
@@ -517,24 +549,6 @@ def build_timeline(project):
             require(not any(z["kind"] == "zoom" and z["start"] < e["end"] and
                             z["end"] > e["start"] for z in events), "Backdrop crosses a zoom")
     speaker = compose_events(project,events,warnings,orientation,options)
-    # A fully removed correction becomes dormant. A partially removed merge
-    # cannot safely be attached to a subset of its original words.
-    corrections = project.get("corrections", [])
-    require(isinstance(corrections,list), "corrections باید فهرست اصلاحات باشد.")
-    applicable = []
-    original = {w["id"] for w in project["words"]}
-    for index, row in enumerate(corrections):
-        ids = row.get("ids") if isinstance(row,dict) else None
-        require(isinstance(ids,list) and ids and all(isinstance(s,str) and s in original for s in ids),
-                f"corrections[{index}].ids نامعتبر است.")
-        if not any(wid in mapped for wid in ids):
-            warnings.append(f"اصلاح متن {ids[0]} در بازهٔ حذف‌شده قرار دارد.")
-            continue
-        require(all(wid in mapped for wid in ids), f"corrections[{index}] از مرز برش می‌گذرد.")
-        applicable.append(row)
-    groups = captions(words, applicable, style, {w["id"]:w["text"] for w in project["words"]})
-    if project.get("phrases") is not None:
-        groups = rephrase(groups, project["phrases"], project["words"])
     if layout == "lower" or project.get("phrases"):
         for i, g in enumerate(groups):
             stop = groups[i+1]["start"] if i+1 < len(groups) else frames/FPS
@@ -542,6 +556,8 @@ def build_timeline(project):
                 g["end"] = min(stop, round(g["end"]+.23, 6))
     return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
                 orientation=orientation,composition=options,speaker_box=speaker if options["enabled"] else None,
+                caption_mode=settings.get("captions","synced"),
+                cue_spacing=project.get("cue_spacing",BOOK[style]["spacing"]),
                 position=project.get("caption_position", "bottom"), warnings=warnings,
                 captions=groups, tracking=tracking, layout=layout, motion=motion, accent=accent)
 

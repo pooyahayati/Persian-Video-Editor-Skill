@@ -301,12 +301,18 @@ def _direct(base, mode, spacing=None, refresh=None):
     data = base
     require(mode in ("suggest", "auto"), "Unknown direction mode")
     style = BOOK[data["style"]]
-    spacing = data.get("reference", {}).get("cue_spacing", style["spacing"]) if spacing is None else spacing
+    if spacing is None:
+        spacing = data.get("cue_spacing",data.get("reference", {}).get("cue_spacing", style["spacing"]))
     require(number(spacing) and 1 <= spacing <= 30, "Invalid cue spacing")
     manual = base["events"]
     plan = build_timeline(base)
     visuals = catalog(data.get("visuals", []))
     parts = effective_parts(plan)
+    settings=data.get("settings",{})
+    restricted=settings.get("direction")=="restricted"
+    if restricted:
+        from brief import triggers
+        anchors=triggers(plan["captions"],settings["phrases"])
     notes = data.get("speaker_notes", {})
     require(isinstance(notes,dict) and set(notes) <= {w["id"] for w in data["words"]},
             "speaker_notes must map original first IDs to decisions")
@@ -317,18 +323,38 @@ def _direct(base, mode, spacing=None, refresh=None):
     existing = [(e["start"],e["end"]) for e in plan["events"] if e["kind"] != "subject"]
     last_time, last_sound, last_keys = -60., -60., {}
     accepted, decisions, beats = [], [], []
-    for index, part in enumerate(parts):
+    # Each requested phrase gets its own window. Evaluate risks against the full passage.
+    windows=[]
+    for index,part in enumerate(parts):
+        starts=[i for i,w in enumerate(part) if w["id"] in anchors] if restricted else []
+        bounds=[0]+starts[1:]+[len(part)]
+        windows.extend((index,part[a:b]) for a,b in zip(bounds,bounds[1:]))
+    for index, part in windows:
+        context=parts[index]
         following = parts[index+1] if index+1<len(parts) else []
-        basis, stop, reversal = evidence(part,following,plan,data)
+        basis, stop, reversal = evidence(context,following,plan,data)
+        if part[-1]!=context[-1]:
+            stop=min(stop,part[-1]["end"])
         previous = None
         if refresh is not None:
             previous = next((refresh[wid] for w in part for wid in w["ids"] if wid in refresh),None)
-        beat = describe(part)
-        beats.append(beat)
-        keys = [norm(w["text"]) for w in part]
+        beat = describe(context)
+        if part[0]==context[0]:
+            beats.append(beat)
+        keys = [norm(w["text"]) for w in context]
         # A matching source fingerprint keeps the exact previously selected cue.
         unchanged = previous and previous.get("basis")==basis
-        if unchanged:
+        if restricted:
+            match=next(((i,anchors[w["id"]]) for i,w in enumerate(part) if w["id"] in anchors),None)
+            if not match:
+                decisions.append(dict(first=part[0]["id"],last=part[-1]["last"],excerpt=beat["excerpt"],
+                                      roles=beat["roles"],intent="speaker",at=part[0]["start"],basis=basis,
+                                      status="hold",reason="outside selected phrases",speaker=True))
+                continue
+            offset,title=match
+            unchanged=False
+            cue,intent,caution=dict(kind="keyword",title=title),"requested",None
+        elif unchanged:
             offset = next(i for i,w in enumerate(part) if previous["anchor"] in w["ids"])
             cue, caution = previous, None
             intent = previous.get("intent","explanation")
@@ -338,7 +364,7 @@ def _direct(base, mode, spacing=None, refresh=None):
         record = dict(first=part[0]["id"], last=part[-1]["last"], excerpt=beat["excerpt"],
                       roles=beat["roles"], intent=intent, at=t, basis=basis)
         decisions.append(record)
-        note = notes.get(record["first"])
+        note = notes.get(record["first"]) or notes.get(context[0]["id"])
         if note:
             if note["basis"] == basis:
                 record.update(status="hold", reason=note["reason"].strip(), speaker=True)
@@ -366,7 +392,7 @@ def _direct(base, mode, spacing=None, refresh=None):
             reasons.append("verify quantities and units")
         if reversal:
             reasons.append("possible correction in next passage")
-        if data["style"] == "minimal" and not previous:
+        if data["style"] == "minimal" and not previous and not restricted:
             reasons.append("minimal style")
         if reasons:
             record["cautions"] = reasons
@@ -383,6 +409,8 @@ def _direct(base, mode, spacing=None, refresh=None):
             continue
         event = previous if unchanged else dict(cue, anchor=part[offset]["id"], duration=round(duration,6),
                                                 origin="director", basis=basis, intent=intent)
+        if not settings.get("sound_effects",True):
+            event = {k:v for k,v in event.items() if k!="sound"}
         if not unchanged and t-last_sound < style["sound_gap"]:
             event.pop("sound", None)
         validate_event(event)
@@ -481,6 +509,16 @@ def resolve_project(data):
         result = _direct(result,data.get("director","auto"),refresh=director)
     plan = build_timeline(result)
     plan["warnings"].extend(warnings)
+    if "settings" in result:
+        for key in ("requested_takeaway","notes"):
+            if result["settings"][key]:
+                plan["warnings"].append(("پیام پایانی" if key=="requested_takeaway" else "یادداشت تدوینگر")+
+                                        " — "+result["settings"][key])
+        if (result["settings"]["duration_policy"]=="trim"
+                and not any(c.get("enabled",True) and c.get("reason")=="quiet gap" for c in result["cuts"])):
+            plan["warnings"].append("مکث امنی برای کوتاه‌سازی پیدا نشد. مدت گفتار حفظ شد.")
+        if result["settings"]["embedded_captions"]!="none":
+            plan["warnings"].append("جای نوشته‌های قبلی و خوانایی زیرنویس را در پیش‌نمایش ببینید.")
     if plan["composition"]["enabled"] and not any("panel" in e for e in plan["events"]):
         plan["warnings"].append("تصویر آموزشی سازگار برای نمای دونیمه انتخاب نشده است.")
     plan["review"] = result["review"]

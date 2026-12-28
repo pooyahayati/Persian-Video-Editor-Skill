@@ -1,4 +1,8 @@
-# راهنمای ارزیابی نسخهٔ `1.1.0`
+# راهنمای ارزیابی نسخهٔ `1.2.0`
+
+## تغییرات نسبت به نسخهٔ `1.1.0`
+
+فرم محلی، تنظیمات وابسته به منبع و تأیید نمونه به مسیرهای طرح و اجرا افزوده شده‌اند. [راهنمای فرم](intake.md) روش ادامهٔ پروژه را توضیح می‌دهد. دستورهای قبلی بدون فرم همچنان کار می‌کنند. برای امتحان روی یک پروژهٔ قدیمی از کپی جداگانه شروع کنید. هنگام بازگشت به نسخهٔ قبلی، کل پوشهٔ پروژهٔ پشتیبان را برگردانید. نسخهٔ قبلی انتخاب‌ها و الزام تأیید جدید را اجرا نمی‌کند.
 
 ## تغییرات نسبت به نامزد انتشار `1.0.0-rc.1`
 
@@ -34,7 +38,7 @@
 
 ```powershell
 Get-FileHash -LiteralPath .\SHA256SUMS -Algorithm SHA256
-$zip = 'persian-video-editor-1.1.0.zip'
+$zip = 'persian-video-editor-1.2.0.zip'
 $rows = @(Get-Content -LiteralPath .\SHA256SUMS | Where-Object { $_.EndsWith("  $zip") })
 if ($rows.Count -ne 1 -or $rows[0] -notmatch '^[0-9a-f]{64}  ') { throw 'Invalid checksum entry' }
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $rows[0].Substring(0,64)) { throw 'Checksum mismatch' }

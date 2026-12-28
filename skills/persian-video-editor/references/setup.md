@@ -6,13 +6,15 @@
 
 در نمونه‌ها، پوشه‌های مدل، رسانه و خروجی هم‌سطح پوشهٔ مهارت هستند. مسیرها را متناسب با رایانهٔ خود انتخاب کنید. پیش از باز کردن بسته، شناسهٔ صحت آن را با [راهنمای بررسی نسخه](release.md) تطبیق دهید.
 
+پس از نصب، [راهنمای صفحهٔ تعاملی](intake.md) را برای انتخاب تنظیمات و اجرای محلی بخوانید. صفحه با فرمان `--interactive` فعال می‌شود. به نصب سرویس، حساب کاربری یا باز کردن درگاه شبکهٔ عمومی نیاز ندارد.
+
 ## نصب از بستهٔ مهارت
 
 بستهٔ کوچک مهارت را در پوشه‌ای تازه باز کنید. اگر از قبل نسخه‌ای نصب شده، ابتدا نسخهٔ تازه را در پوشهٔ آزمایشی بررسی و نسخهٔ قبلی را حفظ کنید. در نمونهٔ زیر از پوشهٔ دریافت فایل شروع می‌کنید. فرمان‌ها نصب فعال را تغییر نمی‌دهند.
 
 ```powershell
 $trial = Join-Path $env:TEMP ("pve-" + [guid]::NewGuid())
-Expand-Archive -LiteralPath '.\persian-video-editor-1.1.0.zip' -DestinationPath $trial
+Expand-Archive -LiteralPath '.\persian-video-editor-1.2.0.zip' -DestinationPath $trial
 Set-Location -LiteralPath (Join-Path $trial 'persian-video-editor')
 npm.cmd ci --ignore-scripts
 python -B -X utf8 scripts/pve.py doctor
