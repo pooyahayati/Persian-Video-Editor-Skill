@@ -77,7 +77,7 @@ An optional `offset` in seconds selects a position in the muted clip, rounded to
 
 ## Anchored graphics
 
-Replace the suggestion list in `events` with events tied to the edited story. Anchor = the original word ID where the graphic appears. Duration is in **edited** seconds. Use one graphic at a time. Zoom and [subject effects](subject.md) each have an independent lane. No overlap within one lane. Never overlap cards or collide with a face. Reduce duration if a later cut brings anchors closer. Use only a few sounds, or omit sound altogether.
+Replace the suggestion list in `events` with events tied to the edited story. Anchor = the original word ID where the graphic appears. Duration is in **edited** seconds. Use one graphic at a time outside [timed teaching panels](panels.md). A timed panel has two separate slots for simultaneous graphics. Zoom and [subject effects](subject.md) each have an independent lane. No overlap within one lane. Keep cards and faces in separate, non-overlapping areas. Reduce duration if a later cut brings anchors closer. Use only a few sounds, or omit sound altogether.
 
 Examples for different projects (choose real IDs, timings, evidence and local filenames):
 

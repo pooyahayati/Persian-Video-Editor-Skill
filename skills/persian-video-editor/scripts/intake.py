@@ -35,6 +35,12 @@ class Session:
         self.nonce=secrets.token_urlsafe(20)
         self.state="form"
         self.attached=False
+        self.catalog=[]
+        if args.command=="render" and (self.root/"edit.json").is_file():
+            from excerpt import choices
+            from timeline import build_timeline
+            prior=json.loads((self.root/"edit.json").read_text(encoding="utf-8-sig"))
+            self.catalog=list(choices(build_timeline(dict(prior,events=[]))))
         self.settings=saved or dict(brief.DEFAULTS)
         self.created=args.command=="render"
         self.saved=self.revision()
@@ -55,10 +61,17 @@ class Session:
                   prefilled=bool(self.args.brief),has_reference=self.args.has_reference,has_framing=self.args.has_framing,command=self.args.command)
         info["styles"]=BOOK
         info["source"]=getattr(self.args,"source_info",{})
+        info["manual_panels"]=getattr(self.args,"manual_panels",False)
         if self.movie:
             checks=json.loads((self.movie.parent/"checks.json").read_text(encoding="utf8"))
+            timeline=self.movie.parent/"timeline.json"
+            if self.state=="preview" and timeline.is_file():
+                from excerpt import choices
+                self.catalog=list(choices(json.loads(timeline.read_text(encoding="utf8"))))
             info.update(folder=self.movie.parent.name,applied=checks["applied_settings"],
                         warnings=checks["warnings"][:10],pending=len(checks["review_queue"]))
+        if self.state in ("form","preview"):
+            info["words"]=self.catalog
         return info
 
     def submit(self,params):

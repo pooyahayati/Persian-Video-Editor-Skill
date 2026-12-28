@@ -65,6 +65,7 @@ function paint(){
  by('playIcon').setAttribute('d',playing?'M5 4H10V20H5ZM14 4H19V20H14Z':'M6 3L21 12L6 21Z');
  by('play').setAttribute('aria-label',playing?'توقف نمونه':'پخش نمونه');
  by("splitOptions").hidden=f.side.disabled=f.ratio.disabled=!split;
+ rangeOptions();
  by("layoutHelp").textContent=split?'هنگام توضیح، گوینده '+fa(f.ratio.value)+'٪ از قاب را در '+f.side.selectedOptions[0].textContent+' می‌گیرد. پس از آن قاب دوباره کامل می‌شود.':'در این حالت تصویر گوینده در تمام قاب باقی می‌ماند.';
 
  by('helper').textContent=web?'خروجی وب، ویدیو را همراه با متن قابل کلیک نشان می‌دهد.':'این مثال فقط سبک و چیدمان را نشان می‌دهد. زمان توضیحات از گفتار اصلی انتخاب می‌شود.';
@@ -79,6 +80,12 @@ by('play').onclick=()=>{if(playing){stop();paint();return}if(t>=14)t=0;playing=t
 rows.forEach(b=>b.onclick=()=>go(+b.dataset.t));clock.oninput=()=>go(+clock.value);
 
 form.onchange=e=>{let key=e.target.name;
+ if(e.target.closest('#rangeEditor')){
+   pendingRange=true;
+   by('stopRange').hidden=false;
+   sayRange('برای اعمال این تنظیمات، بازه را ثبت کن.');
+   return;
+ }
  if(key==="lengthMode")f.keepPauses.checked=f.lengthMode.value==="preserve";
  if(key==="keepPauses")f.lengthMode.value=f.keepPauses.checked?"preserve":"trim";
  if(key==="goal"&&!manualLayout)f.layout.value=f.goal.value==='talk'?'single':'adaptive';
@@ -89,9 +96,14 @@ form.onchange=e=>{let key=e.target.name;
  if(['goal','channel','layout','ratio','cc','look','shape','side'].includes(key))go(6.8);
 };
 form.addEventListener("input",e=>{if(['target','phrases'].includes(e.target.name))configure()});
-form.onreset=()=>{manualLayout=false;chosenSide=false;setTimeout(()=>{configure();go(6.8)},0)};
+form.onreset=()=>{manualLayout=false;chosenSide=false;setTimeout(()=>{restoreRanges({});configure();go(6.8)},0)};
 let result,share;
 form.onsubmit=e=>{e.preventDefault();stop();paint();let split=f.layout.value==='adaptive', web=f.channel.value==='web', preview=f.approval.value==='preview';
+ if(split&&(pendingRange||editing!==-1||(f.shape.value==='portrait'&&ranges.some(r=>['left','right'].includes(r.speaker_position))))){
+   by('rangeEditor').open=true;
+   sayRange(pendingRange||editing!==-1?'تغییر بازه را ذخیره یا لغو کن.':'برای قاب عمودی، جایگاه‌های چپ و راست را تغییر بده.',true);
+   by('rangeStatus').scrollIntoView({block:'center'});return;
+ }
  let get=x=>x.selectedOptions[0].textContent;
  let advice={basic:"بین توضیحات تصویری فرصت بیشتری برای خواندن بگذار.",general:"فاصلهٔ معمول میان توضیحات تصویری را رعایت کن.",advanced:"در صورت نیاز، توضیحات تصویری را با فاصلهٔ کوتاه‌تری نمایش بده."};
  const look=styles[styleFor()],fx=f.audioFx.value!=='none',manual=f.directionMode.value==='restricted';
@@ -99,6 +111,7 @@ form.onsubmit=e=>{e.preventDefault();stop();paint();let split=f.layout.value==='
  let task=[sample.name+' برای '+get(f.audience)+'، با خروجی «'+get(f.channel)+'».', f.takeaway.value.trim()?'هدف مخاطب — '+f.takeaway.value.trim():'', 'سبک «'+look.name+'»'+(f.look.value==='auto'?' بر اساس هدف پیشنهاد شده است. ':' انتخاب کاربر است. ')+advice[f.audience.value],
  'قاب '+(f.shape.value==='landscape'?'افقی':'عمودی')+' باشد.', 'مدت خروجی — '+duration+'.', 'زیرنویس — '+get(f.cc)+'.',
  split?'هنگام توضیح، گوینده '+fa(f.ratio.value)+'٪ از قاب را در '+get(f.side)+' بگیرد. سپس به نمای کامل برگرد.':'قاب کامل گوینده حفظ شود.',
+ split&&!f.groupPanels.disabled&&f.groupPanels.checked?'توضیح‌های نزدیک در یک نمای پیوسته بمانند.':'',
  manual?'تصویر فقط برای این عبارت‌ها — '+f.phrases.value.trim().split('\n').join('، '):'انتخاب‌ها را به گفتار واقعی و معنای کل جمله پیوند بده.',
  f.reference.value!=='none'?'مرجع محلی — '+get(f.reference)+'.':'',
  web?'صفحهٔ درس با متن قابل کلیک همراه ویدیو ساخته شود.':'',
@@ -110,11 +123,15 @@ form.onsubmit=e=>{e.preventDefault();stop();paint();let split=f.layout.value==='
 
  if(session.command==="plan")next="در این مرحله فقط طرح و تنظیمات ذخیره می‌شوند. برای اجرای آن دستور تدوین را از همین پروژه ادامه بده.";
  result={goal:f.goal.value,viewer:f.audience.value,destination:f.channel.value,requested_takeaway:f.takeaway.value.trim(),
- approval:f.approval.value,composition:f.layout.value,speaker_percent:split?+f.ratio.value:null,
+ approval:f.approval.value,composition:f.layout.value,group_panels:split&&!f.groupPanels.disabled&&f.groupPanels.checked,speaker_percent:split?+f.ratio.value:null,
  speaker_position:split?f.side.value:null,orientation:f.shape.value,notes:f.notes.value.trim(),
  embedded_captions:f.burnt.value,preserve_pauses:f.keepPauses.checked,sound_effects:fx,allow_zoom:!f.noZoom.checked,
  style:f.look.value,captions:f.cc.value,duration_policy:f.lengthMode.value,target_seconds:f.lengthMode.value==='target'?seconds():null,
  reference_intent:f.reference.value,direction:f.directionMode.value,phrases:manual?f.phrases.value.split('\n').map(s=>s.trim()).filter(Boolean):[]};
+ if(split&&ranges.length){
+   result.panel_ranges=ranges.map(r=>({...r}));
+   task+='\n'+ranges.map(describeRange).join('\n');
+ }
  by('apply').textContent=session.command==='plan'?'ثبت طرح تدوین':preview?'ساخت پیش‌نمایش واقعی':'ساخت خروجی نهایی';
  share=task+'\n'+next;by('summary').textContent=task;by('next').textContent=next;status('');by('plan').showModal();by('plan').scrollTop=0};
 
@@ -130,6 +147,89 @@ function lock(value){
  for(const el of dialog.querySelectorAll('button'))el.disabled=value;
  dialog.setAttribute('aria-busy',String(value));
 }
+let ranges=[],editing=-1,pendingRange=false;
+const fieldsForRange={first:'rangeStart',last:'rangeEnd',speaker_percent:'rangeRatio',
+ speaker_position:'rangeSide',caption_position:'rangeCaption',transition_frames:'rangeFade',fallback:'rangeFallback'};
+const where={top:'بالا',bottom:'پایین',right:'راست',left:'چپ'};
+function sayRange(s,error=false){
+ by('rangeStatus').textContent=s;
+ by('rangeStatus').dataset.error=String(error);
+}
+function rangeOptions(){
+ const split=f.layout.value==='adaptive',available=!!session.words?.length;
+ by('rangeEditor').hidden=!split||session.manual_panels||!available;
+ by('rangesHint').hidden=!split||session.manual_panels||available||session.command==='plan';
+ by('groupChoice').hidden=f.groupPanels.disabled=!split||session.manual_panels||!!ranges.length;
+ by('manualPanels').hidden=!split||!session.manual_panels;
+ for(const opt of by('rangeSide').options)
+   opt.hidden=opt.disabled=f.shape.value==='portrait'&&['left','right'].includes(opt.value);
+ if(by('rangeSide').selectedOptions[0]?.disabled)by('rangeSide').value='top';
+}
+function describeRange(r){
+ const name=id=>session.words.find(w=>w.id===id)?.text||id;
+ return 'از «'+name(r.first)+'» تا «'+name(r.last)+'» · '+fa(r.speaker_percent??f.ratio.value)+
+   '٪ '+where[r.speaker_position??f.side.value]+' · زیرنویس '+where[r.caption_position??'bottom']+
+   ' · '+fa(r.transition_frames??8)+' فریم';
+}
+function loadRange(index=-1){
+ editing=index;pendingRange=false;
+ const defaults={first:session.words?.[0]?.id,last:session.words?.at(-1)?.id,speaker_percent:f.ratio.value,
+   speaker_position:f.side.value,caption_position:f.burnt.value==='present'?'top':'bottom',transition_frames:8,fallback:'full'};
+ const row={...defaults,...ranges[index]};
+ for(const [key,id] of Object.entries(fieldsForRange))by(id).value=row[key]??'';
+ by('saveRange').textContent=editing===-1?'افزودن بازه':'ذخیرهٔ تغییر';
+ by('stopRange').hidden=editing===-1;
+ rangeOptions();
+}
+function showRanges(){
+ by('rangeList').replaceChildren(...ranges.map((row,index)=>{
+   const li=document.createElement('li'),text=document.createElement('div');
+   text.textContent=fa(index+1)+' · '+describeRange(row);
+   li.append(text);
+   for(const action of ['ویرایش','حذف']){
+     const btn=document.createElement('button');
+     btn.className='plain';btn.type='button';btn.textContent=action;
+     btn.setAttribute('aria-label',action+' بازهٔ '+fa(index+1));
+     btn.onclick=()=>{
+       if(action==='ویرایش'){loadRange(index);sayRange('');by('rangeStart').focus()}
+       else{ranges.splice(index,1);showRanges();sayRange('بازه حذف شد.')}
+     };
+     li.append(btn);
+   }
+   return li;
+ }));
+ loadRange();
+}
+function restoreRanges(x){
+ ranges=(x.panel_ranges||[]).map(r=>({...r}));
+ for(const id of ['rangeStart','rangeEnd']){
+   by(id).replaceChildren(...(session.words||[]).map(w=>new Option(w.text+' · '+clockLabel(w.at)+' ثانیه · '+w.id,w.id)));
+ }
+ by('rangeRatio').replaceChildren(...[...f.ratio.options].map(o=>o.cloneNode(true)));
+ by('rangeSide').replaceChildren(...Object.entries(where).map(([v,label])=>new Option(label,v)));
+ by('rangeFade').replaceChildren(...[6,7,8,9,10].map(n=>new Option(fa(n)+' فریم',n)));
+ showRanges();sayRange('');
+ by('rangeEditor').open=!!ranges.length;
+}
+by('stopRange').onclick=()=>{loadRange();sayRange('تغییری ثبت نشد.')};
+by('saveRange').onclick=()=>{
+ const row={...ranges[editing]};
+ for(const [key,id] of Object.entries(fieldsForRange))row[key]=by(id).value;
+ row.speaker_percent=Number(row.speaker_percent);row.transition_frames=Number(row.transition_frames);
+ const order=id=>session.words.findIndex(w=>w.id===id);
+ const start=order(row.first),end=order(row.last);
+ if(start<0||end<start){sayRange('واژهٔ آغاز و پایان را به ترتیب گفتار انتخاب کن.',true);return}
+ if(ranges.some((r,i)=>i!==editing&&order(r.first)<=end&&order(r.last)>=start)){
+   sayRange('این بازه با یکی از بازه‌های ثبت‌شده تداخل دارد.',true);return;
+ }
+ if(row.anchors?.some(id=>order(id)<start||order(id)>end)){
+   sayRange('یکی از تصویرهای انتخاب‌شده بیرون بازه قرار می‌گیرد.',true);return;
+ }
+ if(editing===-1)ranges.push(row);else ranges[editing]=row;
+ ranges.sort((a,b)=>order(a.first)-order(b.first));
+ f.groupPanels.checked=false;
+ showRanges();sayRange('بازه ثبت شد. زمان دقیق آن در پیش‌نمایش بررسی می‌شود.');
+};
 function restore(x) {
  const fields={goal:x.goal,audience:x.viewer,channel:x.destination,takeaway:x.requested_takeaway,
  approval:x.approval,layout:x.composition,ratio:String(x.speaker_percent??50),shape:x.orientation,
@@ -137,12 +237,14 @@ function restore(x) {
  look:x.style,cc:x.captions,lengthMode:x.duration_policy,target:x.target_seconds?fa(x.target_seconds):'',
  reference:x.reference_intent,directionMode:x.direction,phrases:x.phrases.join('\n'),audioFx:x.sound_effects?'sparse':'none'};
  for(const [name,value] of Object.entries(fields))f.namedItem(name).value=value;
+ f.groupPanels.checked=!!x.group_panels;
  f.keepPauses.checked=x.preserve_pauses; f.noZoom.checked=!x.allow_zoom;
  for(const option of f.reference.options)option.disabled=option.value==='framing'?!session.has_framing:
    option.value!=='none'&&!session.has_reference;
  by("refUnavailable").hidden=session.has_reference;
  if(f.directionMode.value==='restricted'||x.notes||!x.allow_zoom||x.embedded_captions!=='unknown'||x.reference_intent!=='none')
-   document.querySelector("details").open=true;
+   by('advanced').open=true;
+ restoreRanges(x);
  manualLayout=session.command==='render'||session.prefilled||!!result;chosenSide=manualLayout;
  configure();go(6.8);
 }
@@ -152,7 +254,30 @@ async function request(payload,media=false){
  if(!r.ok){const err=await r.json();throw new Error(err.error)}
  return media?r.blob():r.json();
 }
+const finder=by('findWord'), chooser=by('focusWord');
+let clipEnd=null;
+const clockLabel=t=>fa(t.toFixed(2)).replace('.','٫');
+const normalized=s=>s.trim().toLowerCase().replace(/ك/g,'ک').replace(/[يى]/g,'ی')
+ .replace(/[۰-۹٠-٩]/g,x=>String(x.charCodeAt(0)&15)).replace(/[\u064b-\u065f\u200c]/g,'');
+function selectedWord(){
+ return session.words?.find(w=>w.id===chooser.value);
+}
+function rangeInfo(){
+ const w=selectedWord();
+ chooser.disabled=by('playWindow').disabled=!w;
+ by('windowInfo').textContent=w?'از '+clockLabel(w.start)+' تا '+clockLabel(w.end)+
+   ' ثانیه، شامل نمای مرتبط در صورت وجود. تأیید برای کل ویدیو است.':'این واژه در تدوین باقی نمانده یا پیدا نشد.';
+}
+function listWords(){
+ const q=normalized(finder.value);
+ const options=session.words.filter(w=>normalized(w.text).includes(q)||normalized(w.id)===q)
+   .map(w=>new Option(w.text+' · '+clockLabel(w.at)+' ثانیه · '+w.id,w.id));
+ chooser.replaceChildren(...options);
+ rangeInfo();
+}
 function resetProof(){
+ clipEnd=null;
+ finder.value='';chooser.replaceChildren();
  video.pause();video.removeAttribute('src');video.load();
  if(blobURL){URL.revokeObjectURL(blobURL);blobURL=null}
 }
@@ -198,6 +323,8 @@ async function run(action){
        video.load();
      });
      by('approve').hidden=false;seen=true;
+     by('wordReview').hidden=!session.words?.length;
+     if(session.words?.length)listWords();
      status('پیش از تأیید، ویدیو و صدا را بررسی کن. برای تغییر انتخاب‌ها به فرم برگرد.'+
         (session.pending?' تعداد موارد بازبینی در گزارش تدوین — '+fa(session.pending):''));
      dialog.scrollTop=0;video.focus({preventScroll:true});
@@ -211,9 +338,34 @@ async function run(action){
    status(err.message==='Failed to fetch'?'ارتباط محلی قطع شد. پیش از تلاش دوباره وضعیت پروژه را بررسی کن.':err.message,true);
  }finally{
    lock(false);by('status').classList.remove('busy');
-   if(seen)video.focus({preventScroll:true});
+   if(seen){rangeInfo();video.focus({preventScroll:true})}
  }
 }
+finder.oninput=listWords;
+chooser.onchange=rangeInfo;
+function stopClip(){
+ if(clipEnd!==null&&video.currentTime>=clipEnd){
+   video.pause();
+   clipEnd=null;
+ }
+}
+let clipTick;
+function followClip(){
+ stopClip();
+ if(!video.paused&&clipEnd!==null)clipTick=requestAnimationFrame(followClip);
+}
+video.onplay=()=>{cancelAnimationFrame(clipTick);followClip()};
+video.onpause=()=>cancelAnimationFrame(clipTick);
+video.ontimeupdate=stopClip;
+video.onended=()=>{clipEnd=null};
+async function playFrom(word){
+ if(busy||session.state!=='preview')return;
+ video.pause();clipEnd=word?.end??null;
+ video.currentTime=word?.start??0;
+ try{await video.play()}catch{status('برای پخش از دکمهٔ روی ویدیو استفاده کن.',true)}
+}
+by('playWindow').onclick=()=>playFrom(selectedWord());
+by('playAll').onclick=()=>playFrom(null);
 by('apply').onclick=()=>run('apply');
 by('approve').onclick=()=>run('approve');
 by('revise').onclick=()=>run('revise');

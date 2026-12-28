@@ -1,9 +1,9 @@
 ---
 name: persian-video-editor
-description: Edit an existing recording of a Persian speaker into a short portrait or landscape video with a local interactive Persian intake, saved settings and actual preview approval, optional timed presenter/teaching split panels, original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, foreground separation, transparent cutouts and background effects, a seven-style library and reference analysis, semantic direction, educational graphics, local inserts and timed sound effects. Use for فرم نیازسنجی، کارگردانی معنایی، نمای دونیمه، تدوین افقی، تحلیل ویدیوی مرجع، جداسازی سوژه، تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
+description: Edit an existing recording of a Persian speaker into a short portrait or landscape video with a local interactive Persian intake, saved settings and actual preview approval, word-centered previews, grouped or individually timed presenter/teaching panels with progressive reveals, original narration, reviewed cuts, word-synced Persian and mixed-direction captions, moving face-guided crops, board details, phone review, foreground separation, transparent cutouts and background effects, a seven-style library and reference analysis, semantic direction, educational graphics, local inserts and timed sound effects. Use for فرم نیازسنجی، کارگردانی معنایی، نمای دونیمه، تدوین افقی، تحلیل ویدیوی مرجع، جداسازی سوژه، تدوین ویدیوی فارسی، ادیت ریلز، حذف مکث و تپق، زیرنویس متحرک or a reference-guided edit.
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Persian Video Editor
@@ -37,6 +37,15 @@ Read the [intake contract](references/intake.md) for the controls, recovery and 
 5. Check `applied_settings`, warnings, review queue, actual panels, sound and captions. Deliver the requested files only. A web lesson includes a seekable text page. MP4 alone is linear.
 
 Choose a split only for a specific teaching moment. In portrait use top or bottom. Landscape can additionally use right or left. Measure the speaker share along the division axis (integer 40–60%, default 50%). If unspecified use top in portrait and right in landscape. Explicit user choices win. Use the same style across both frames. Check the real boundaries, face, hands, board and existing captions, including the return to full frame. Disable splitting on an individual unsuitable event. See [framing and review examples](references/direction.md).
+
+### Direct a continuous teaching panel
+
+Follow [timed panel examples and safeguards](references/panels.md). Start with an approved concept and the source word IDs. Use one teaching interval for related steps or a contrast. Keep related demonstrations together and return to the speaker at the end of the thought. Avoid simultaneous motion, subject effects or unrelated graphics. Use at most two concurrent teaching graphics. Never invent claims, numbers or assets to fill a panel.
+
+- For the local form, enable continuous panels for nearby explanations. To specify individual intervals after seeing the actual words, revise the preview, choose the first and last words and save the range. Preserve user-selected ranges, caption position and fallback. Rebuild the preview after each change.
+- Outside the brief workflow, use `--group-panels` for nearby cues or `--panels "panels.json"` for explicit ranges. Save authored ranges under `composition.ranges` in the project when they should persist. Old `--split` continues to follow individual cues.
+- Review resolved `panels` and warnings after cuts. Confirm source edges, eyes, mouth, hands, board, Persian and Latin text, both transitions and sound. A supplied face model can flag motion and multiple people. Without reliable evidence, inspect frames instead of assuming a face was detected. Use full frame when the subject or board cannot be read.
+- Preview a late segment with `render "my-edit" --preview-word w42 --before 1 --after 1 --width 540 --phone` using an actual retained word ID. In the interactive proof search the word, inspect the interval and play the full edit before approval. An excerpt can never authorize a final export.
 
 ## Evaluation limits
 
@@ -87,6 +96,6 @@ python -B scripts/pve.py render "my-edit" --preview 10 --width 540 --phone
 python -B scripts/pve.py render "my-edit" --phone
 ```
 
-An explicit `--preview N` truncates at the requested limit. The intake approval preview covers the complete edit at reduced resolution. For a late difficult segment preview with a copy of the project and source-time trim boundaries in verified gaps. After revisions use the original project for the complete render. If timings change, regenerate the whole dependent edit. Each run creates a fresh output directory. Review `checks.json` and the 360-pixel-wide samples in `phone.png`. Read fast captions at playback speed, rephrase without changing the meaning and verify that the speaker and board are visible. Inspect representative frames and listen through the edit when available. Resolve warnings such as skipped anchors, awkward pauses or clipped speech before handoff.
+An explicit `--preview N` truncates at the requested limit. The intake approval preview covers the complete edit at reduced resolution. For a late difficult segment use the word preview above. After revisions use the original project for the complete render. If timings change, regenerate the whole dependent edit. Each run creates a fresh output directory. Review `checks.json` and the 360-pixel-wide samples in `phone.png`. Read fast captions at playback speed, rephrase without changing the meaning and verify that the speaker and board are visible. Inspect representative frames and listen through the edit when available. Resolve warnings such as skipped anchors, awkward pauses or clipped speech before handoff.
 
 Provide the actual MP4, requested subtitles and review page. For a web lesson keep `lesson.html` beside `video.mp4`. Retain the editable project with original source and local copies of inserts. Avoid public sharing of raw media, absolute source paths and project metadata. Distinguish actually heard/seen material from instrument checks. State relevant limits and default decisions. Never claim a full visual or listening pass from exit codes alone.

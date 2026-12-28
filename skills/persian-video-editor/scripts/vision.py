@@ -52,6 +52,11 @@ def framing(detections, aspect):
             kept.append([main, *stable])
         evidence["unconfirmed_secondary"] = sum(map(len, found))-sum(map(len, kept))
         found = kept
+    if any(len(row)>1 for row in found):
+        evidence["multiple_faces"]=True
+    centers=[(row[0][0]+row[0][2])/2 for row in found]
+    if max(centers)-min(centers)>.34:
+        evidence["large_motion"]=True
     boxes = [b for frame in found for b in frame]
     left = min(b[0] for b in boxes)
     right = max(b[2] for b in boxes)
@@ -208,7 +213,7 @@ def refine_mask(np, raw, previous=None):
 
 def effect_mask(np, matte, event, n):
     """White replaces background pixels. Narrow edge effects remain outside the subject."""
-    a,b = window(event)
+    a,b = window(dict(start=event.get("phase_start",event["start"]),end=event.get("phase_end",event["end"])))
     strength = event.get("strength", .65 if event["effect"] == "dim" else 1.)
     fade = min(event.get("fade", .12)*FPS, (b-a)/2)
     if fade:

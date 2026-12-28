@@ -29,6 +29,7 @@ skills/persian-video-editor/package.json
 skills/persian-video-editor/references/direction.md
 skills/persian-video-editor/references/editing.md
 skills/persian-video-editor/references/intake.md
+skills/persian-video-editor/references/panels.md
 skills/persian-video-editor/references/release.md
 skills/persian-video-editor/references/setup.md
 skills/persian-video-editor/references/styles.md
@@ -39,12 +40,14 @@ skills/persian-video-editor/scripts/assets.py
 skills/persian-video-editor/scripts/brief.py
 skills/persian-video-editor/scripts/direction.py
 skills/persian-video-editor/scripts/editorial.py
+skills/persian-video-editor/scripts/excerpt.py
 skills/persian-video-editor/scripts/intake.py
 skills/persian-video-editor/scripts/looks.py
 skills/persian-video-editor/scripts/media.py
 skills/persian-video-editor/scripts/media_tools.py
 skills/persian-video-editor/scripts/overlay.css
 skills/persian-video-editor/scripts/overlay.mjs
+skills/persian-video-editor/scripts/panels.py
 skills/persian-video-editor/scripts/pve.py
 skills/persian-video-editor/scripts/timeline.py
 skills/persian-video-editor/scripts/timing.py
@@ -67,11 +70,13 @@ tests/release_061.py
 tests/release_070.py
 tests/release_110.py
 tests/release_120.py
+tests/release_130.py
 tests/release_beta.py
 tests/release_policy.py
 tests/smoke.py
 tests/test_110.py
 tests/test_120.py
+tests/test_130.py
 tests/test_direction.py
 tests/test_editor.py
 tests/test_field.py

@@ -1,4 +1,8 @@
-# راهنمای ارزیابی نسخهٔ `1.2.0`
+# راهنمای ارزیابی نسخهٔ `1.3.0`
+
+## تغییرات نسبت به نسخهٔ `1.2.0`
+
+برای پنل پیوسته، [تنظیمات بازه و پیش‌نمایش واژه](panels.md) را بخوانید. تنظیمات قبلی بدون گزینه‌های جدید قابل استفاده‌اند. در بازگشت به نسخهٔ قدیمی پروژه و تنظیمات پشتیبان همان نسخه را باز کنید. بازه‌های تازه و گزینه‌های مرتبط را نمی‌توان در نسخهٔ قدیمی بازاجرا کرد.
 
 ## تغییرات نسبت به نسخهٔ `1.1.0`
 
@@ -38,7 +42,7 @@
 
 ```powershell
 Get-FileHash -LiteralPath .\SHA256SUMS -Algorithm SHA256
-$zip = 'persian-video-editor-1.2.0.zip'
+$zip = 'persian-video-editor-1.3.0.zip'
 $rows = @(Get-Content -LiteralPath .\SHA256SUMS | Where-Object { $_.EndsWith("  $zip") })
 if ($rows.Count -ne 1 -or $rows[0] -notmatch '^[0-9a-f]{64}  ') { throw 'Invalid checksum entry' }
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $rows[0].Substring(0,64)) { throw 'Checksum mismatch' }

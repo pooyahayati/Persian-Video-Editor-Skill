@@ -40,6 +40,10 @@ def browser(src,project,words):
     settings=doc["settings"]
     assert settings["notes"]=="این یک یادداشت است." and settings["speaker_percent"]==60
     assert settings["captions"]=="sidecar" and not settings["allow_zoom"] and not settings["sound_effects"]
+    assert not settings["group_panels"] and len(settings["panel_ranges"])==1
+    scene,=read(out/"timeline.json")["panels"]
+    assert (scene["first"],scene["last"],scene["transition_frames"])==("w1","w6",10)
+    assert any(read(p/"edit-brief.json")["settings"]["group_panels"] for p in proofs)
     check_pixels(out/"video.mp4",640,360,60,"bottom")
     report=read(out/"checks.json")
     actual=report["applied_settings"]
@@ -60,7 +64,8 @@ def browser(src,project,words):
 
 def replay(root,src,words,doc):
     opts=doc["settings"]
-    opts.update(orientation="portrait",speaker_position=None,speaker_percent=None,composition="single",
+    opts.pop("panel_ranges")
+    opts.update(orientation="portrait",speaker_position=None,speaker_percent=None,composition="single",group_panels=False,
                 goal="talk",style="auto",destination="course",captions="none",requested_takeaway="",notes="")
     saved=root/"config.json"
     saved.write_text(json.dumps(doc),encoding="utf8")
@@ -70,6 +75,10 @@ def replay(root,src,words,doc):
         result=cli("render",project,"--width",360,*args,fail=fail)
         if not fail:
             return Path(result.splitlines()[-1])
+    diagnostic=render("--preview-word","w4","--before",10,"--after",10)
+    assert read(diagnostic/"checks.json")["excerpt"]["first_frame"]==0
+    assert not (diagnostic/"approval.json").exists()
+    render("--approve-preview",diagnostic.name,fail=True)
     partial=render("--preview","1")
     assert not (partial/"approval.json").exists()
     render("--approve-preview",partial.name,fail=True)

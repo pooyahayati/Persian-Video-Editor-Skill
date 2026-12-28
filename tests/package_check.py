@@ -58,7 +58,7 @@ def validate(files):
     check(meta.get("license")==lock["packages"][""].get("license")=="MIT" and
           "license: MIT" in header[1].splitlines(),"License metadata mismatch")
     for doc in ("README.md","ROADMAP.md","tests/field/START.md",SKILL+"references/setup.md",
-                SKILL+"references/release.md",SKILL+"references/intake.md"):
+                SKILL+"references/release.md",SKILL+"references/intake.md",SKILL+"references/panels.md"):
         check(version in files[doc].decode(),"Missing release version in "+doc)
     description = re.search(r"^description: (.+)$",header[1],re.M)
     check(description and 1<=len(description[1])<=1024 and not re.search("[<>]",description[1]),
@@ -233,7 +233,7 @@ def install(products, route, target):
     call(npm,"ci","--ignore-scripts","--offline","--no-audit","--no-fund","--cache",target/"npm",cwd=kit/NAME)
     call(py,"field.py","practice",target/"practice",cwd=kit)
     print("PASS: standalone trial kit, blank report and practice render",flush=True)
-    for test in ("release_061.py","release_070.py","release_beta.py","smoke.py","release_110.py","release_120.py"):
+    for test in ("release_061.py","release_070.py","release_beta.py","smoke.py","release_110.py","release_120.py","release_130.py"):
         call(py,"tests/"+test)
     # Run the core paths first, then include the optional mask tests in discovery.
     numpy = next(line for line in (skill/"requirements-vision.txt").read_text().splitlines()

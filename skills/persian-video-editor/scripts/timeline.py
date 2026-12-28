@@ -368,7 +368,7 @@ def composition(project):
     orientation = project.get("orientation", "portrait")
     require(orientation in ("portrait","landscape"), "Invalid orientation")
     options = project.get("composition", {})
-    require(isinstance(options,dict) and set(options) <= {"enabled","speaker_percent","speaker_position"},
+    require(isinstance(options,dict) and set(options) <= {"enabled","speaker_percent","speaker_position","ranges","grouped"},
             "Invalid composition options")
     enabled = options.get("enabled",False)
     share = options.get("speaker_percent",50)
@@ -377,7 +377,9 @@ def composition(project):
     require(type(share) is int and 40 <= share <= 60, "speaker_percent must be an integer from 40 to 60")
     require(side in (("top","bottom","left","right") if orientation=="landscape" else ("top","bottom")),
             "Use top or bottom in portrait. Landscape also accepts left and right.")
-    return orientation, dict(enabled=enabled,speaker_percent=share,speaker_position=side)
+    require(type(options.get("grouped",False)) is bool,"Invalid composition.grouped")
+    require("ranges" not in options or not options.get("grouped"),"Choose ranges or automatic grouping")
+    return orientation, dict(options,enabled=enabled,speaker_percent=share,speaker_position=side)
 
 
 def regions(orientation, options):
@@ -399,13 +401,11 @@ def regions(orientation, options):
 def compose_events(project, events, warnings, orientation, options):
     speaker, panel = regions(orientation,options)
     for e in events:
-        # Never accept cached pixel coordinates from a pasted timeline.
-        for key in ("panel","box"):
-            e.pop(key,None)
-        require(type(e.get("split",True)) is bool, "Invalid event split switch")
+        if "content_box" in e:
+            continue
         if e["kind"] in ("zoom","subject","backdrop"):
             continue
-        if options["enabled"] and e.get("split",True):
+        if options["enabled"] and not ("ranges" in options or options.get("grouped")) and e.get("split",True):
             if any(z["kind"] in ("zoom","subject") and z["start"] < e["end"] and
                    z["end"] > e["start"] for z in events):
                 warnings.append(f"نمای دونیمه در {e['anchor']} به علت تداخل با حرکت یا افکت سوژه اجرا نشد.")
@@ -518,11 +518,19 @@ def build_timeline(project):
             span = keeps[word["group"]]
             end = min(end,(span["dest"]+span["stop"]-span["first"])/FPS)
         require(end - word["start"] >= 1/FPS, "Event too short to render")
-        events.append({**raw, "start": word["start"], "end": end})
+        require(type(raw.get("split",True)) is bool,"Invalid event split switch")
+        # Layout, timing and preview state always come from this compilation.
+        fresh={k:v for k,v in raw.items() if k not in
+               ("panel","box","slot","content_box","phase_start","phase_end","skip_frames","full_end","full_start")}
+        events.append({**fresh, "start": word["start"], "end": end})
     events.sort(key=lambda x: x["start"])
+    intervals={}
+    if "ranges" in options or options.get("grouped"):
+        from panels import compile_ranges
+        intervals["panels"]=compile_ranges(project,events,words,warnings,orientation,options)
     def track(e):
-        return e["kind"] if e["kind"] in ("subject","zoom") else "graphic"
-    for channel in ("subject", "zoom", "graphic"):
+        return e["kind"] if e["kind"] in ("subject","zoom") else "second" if e.get("slot")==1 else "graphic"
+    for channel in ("subject", "zoom", "graphic","second"):
         lane = [e for e in events if track(e) == channel]
         for a, b in zip(lane, lane[1:]):
             require(b["start"] >= a["end"] - 1e-6, f"Overlapping events at {b['anchor']}")
@@ -554,7 +562,7 @@ def build_timeline(project):
             stop = groups[i+1]["start"] if i+1 < len(groups) else frames/FPS
             if i+1 == len(groups) or g["words"][-1]["segment"] == groups[i+1]["words"][0]["segment"]:
                 g["end"] = min(stop, round(g["end"]+.23, 6))
-    return dict(keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
+    return dict(**intervals,keeps=keeps, words=words, fps=FPS, frames=frames, events=events, style=style,
                 orientation=orientation,composition=options,speaker_box=speaker if options["enabled"] else None,
                 caption_mode=settings.get("captions","synced"),
                 cue_spacing=project.get("cue_spacing",BOOK[style]["spacing"]),

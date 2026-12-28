@@ -58,10 +58,18 @@ def text(value,limit):
 
 
 def validate(raw):
-    require(isinstance(raw,dict) and set(raw)==set(DEFAULTS),"فیلدهای فرم کامل یا معتبر نیستند.")
+    require(isinstance(raw,dict) and set(raw)-{"group_panels","panel_ranges"}==set(DEFAULTS),"فیلدهای فرم کامل یا معتبر نیستند.")
     x = dict(raw)
+    require(type(x.get("group_panels",False)) is bool and
+            (not x.get("group_panels") or x["composition"]=="adaptive"),"نمای پیوسته به قاب دونیمه نیاز دارد.")
     for key,allowed in OPTIONS.items():
         require(isinstance(x[key],str) and x[key] in allowed, "گزینهٔ نامعتبر در "+key)
+    if "panel_ranges" in x:
+        from panels import validate_ranges
+        require(not x.get("group_panels") and x["composition"]=="adaptive","فقط یک روش تنظیم بازه را انتخاب کنید.")
+        validate_ranges(x["panel_ranges"],None,x["orientation"])
+        encoded=json.dumps(x,ensure_ascii=False,indent=4).encode("utf8")
+        require(len(encoded)<LIMIT-2048,"حجم تنظیمات زیاد است. تعداد بازه‌ها را کم کنید.")
     for key in ("sound_effects","allow_zoom","preserve_pauses"):
         require(type(x[key]) is bool, "انتخاب نامعتبر در "+key)
     for key,size in (("notes",360),("requested_takeaway",160)):
@@ -191,6 +199,15 @@ def apply(data,settings):
     settings_changed=data.get("orientation","portrait")!=opts["orientation"]
     result=dict(data,**look,orientation=opts["orientation"],require_direction=True,settings=x,cue_spacing=max(1.,min(30.,round(pace,3))),
                 cuts=select_cuts(data,x),composition=dict(enabled=opts["split"]))
+    old=data.get("composition",{})
+    if "ranges" in old and "panel_ranges" not in data.get("settings",{}):
+        require(not x.get("group_panels") and "panel_ranges" not in x,
+                "بازه‌های ثابت پروژه را پیش از تغییر از تنظیمات قاب اصلی بررسی کنید.")
+        result["composition"]["ranges"]=old["ranges"]
+    elif "panel_ranges" in x:
+        result["composition"]["ranges"]=x["panel_ranges"]
+    elif x.get("group_panels",False):
+        result["composition"]["grouped"]=True
     if opts["split"]:
         result["composition"].update(speaker_percent=opts["speaker_percent"],speaker_position=opts["speaker_position"])
     if settings_changed:
@@ -238,7 +255,7 @@ def audit(plan,x,preview=False):
     require(x["allow_zoom"] or not any(e["kind"]=="zoom" for e in plan["events"]),"نمای نزدیک مجاز نیست.")
     if not preview and x["target_seconds"]:
         require(plan["frames"]==x["target_seconds"]*FPS,"مدت ویدیو با درخواست ثبت‌شده هم‌خوان نیست.")
-    if x["direction"]=="restricted":
+    if x["direction"]=="restricted" and not plan.get("preview"):
         hits=triggers(plan["captions"],x["phrases"])
         visuals=[e for e in plan["events"] if e["kind"] not in ("zoom","subject")]
         require(all(e["anchor"] in hits for e in visuals),"تصویر خارج از عبارت‌های انتخابی است.")
@@ -251,7 +268,8 @@ def audit(plan,x,preview=False):
     return dict(style=plan["style"],duration=plan["frames"]/FPS,orientation=plan["orientation"],
                 captions=plan["caption_mode"],sound_count=sum(bool(e.get("sound")) for e in plan["events"]),
                 zoom_count=sum(e["kind"]=="zoom" for e in plan["events"]),
-                panel_count=sum("panel" in e for e in plan["events"]),reference=x["reference_intent"],
+                panel_count=len(plan["panels"]) if "panels" in plan else sum("panel" in e for e in plan["events"]),
+                panel_cues=sum("panel" in e for e in plan["events"]),reference=x["reference_intent"],
                 destination=x["destination"],cue_spacing=plan["cue_spacing"])
 
 def current(root,data):
@@ -264,7 +282,7 @@ def current(root,data):
 
 
 def check_options(args):
-    require(not (getattr(args,"director",None) or args.orientation or args.style or args.speaker_position or args.speaker_percent is not None
+    require(not (getattr(args,"director",None) or getattr(args,"panels",None) or getattr(args,"group_panels",False) or args.orientation or args.style or args.speaker_position or args.speaker_percent is not None
                  or args.split is not None or any(getattr(args,k,None) for k in
                  ("motion","accent","apply_quiet_cuts","auto_cues","layout"))),
             "سبک، صدا، برش و چیدمان را فقط در فرم انتخاب کنید.")

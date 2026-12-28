@@ -10,13 +10,14 @@ import sys
 import tempfile
 import uuid
 
+from excerpt import around, preview
 from direction import direct_project, legacy_cues, resolve_project
 from looks import BOOK, MOTIONS, checked_profile, color, resolve
 from media import (HERE, SILENCE_DB, analyze_reference, choose_audio, extract, file_id,
                    inspect_video, peak_db, probe, recognize, render, run)
 from timing import compare, quiet_intervals, refine
 from vision import face_profile
-from timeline import FPS, STYLES, composition, SUBJECT_FX, camera_path, number, require, speech_review, srt, suggest, transcript
+from timeline import FPS, STYLES, composition, SUBJECT_FX, number, require, speech_review, srt, suggest, transcript
 
 
 def read(path):
@@ -35,6 +36,9 @@ def framing_options(parser):
                         help="Split the frame during educational graphics only")
     parser.add_argument("--speaker-percent",type=int,metavar="40..60")
     parser.add_argument("--speaker-position",choices=["top","bottom","left","right"])
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--panels",type=Path,help="JSON array of word-anchored teaching intervals")
+    mode.add_argument("--group-panels",action="store_true",help="Keep nearby teaching cues in one split view")
 
 
 def apply_framing(data,args):
@@ -49,6 +53,15 @@ def apply_framing(data,args):
         settings.pop("speaker_position",None)
     if args.split is not None:
         settings["enabled"]=args.split
+    if getattr(args,"panels",None) or getattr(args,"group_panels",False):
+        require(args.split is not False,"Panel options conflict with --no-split")
+        settings["enabled"]=True
+        if args.panels:
+            settings.pop("grouped",None)
+            settings["ranges"]=read(args.panels)
+        else:
+            settings.pop("ranges",None)
+            settings["grouped"]=True
     if args.speaker_position or args.speaker_percent is not None:
         require(args.split is not False,"Speaker settings conflict with --no-split")
         settings["enabled"]=True
@@ -190,28 +203,6 @@ def direct_text(args):
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
-def preview(plan, seconds):
-    require(number(seconds) and seconds >= 1, "Preview must be at least one second")
-    frames = min(plan["frames"], round(seconds*FPS))
-    end = frames / FPS
-    keeps = []
-    for span in plan["keeps"]:
-        if span["dest"] >= frames:
-            break
-        keeps.append({**span, "stop":min(span["stop"], span["first"]+frames-span["dest"])})
-    def clip(rows):
-        return [{**c, "end":min(c["end"], end),
-                 **({"full_end":c["end"]} if c.get("kind") in ("inset","focus") else {})}
-                for c in rows if c["start"] < end]
-    groups = clip(plan["captions"])
-    for g in groups:
-        g["words"] = clip(g["words"])
-    cropped = camera_path(plan.get("tracking", []), [dict(first=0, stop=frames, dest=0)],
-                          plan["frames"]/FPS, resolved=True)
-    return {**plan, "keeps": keeps, "frames": frames, "tracking": cropped, "words": clip(plan["words"]),
-            "captions":groups, "events":clip(plan["events"]), "preview":True}
-
-
 def review_page(plan):
     links = []
     for g in plan["captions"]:
@@ -245,6 +236,12 @@ def export(args):
     saved_settings=brief.current(root,data)
     settings=getattr(args,"settings",None) or saved_settings
     approval=getattr(args,"approve_preview",None)
+    anchor=getattr(args,"preview_word",None)
+    before,after=getattr(args,"before",None),getattr(args,"after",None)
+    require(anchor is not None or (before is None and after is None),"--before and --after require --preview-word")
+    if anchor is not None:
+        require(not approval and args.preview is None,"Choose a word preview or a full approval")
+        args=argparse.Namespace(**{**vars(args),"preview":True})
     if settings:
         brief.check_options(args)
         require(not getattr(args,"source_key",None) or args.source_key==data["source"]["sha256"],
@@ -291,7 +288,9 @@ def export(args):
     require(data["source"]["duration"] == info["duration"],
             "Source duration was modified; restore original edit metadata")
     total_frames=plan["frames"]
-    if args.preview is not None:
+    if anchor is not None:
+        plan=around(plan,anchor,1. if before is None else before,1. if after is None else after)
+    elif args.preview is not None:
         plan = preview(plan, args.preview)
     plan["focus_x"] = data.get("focus_x", .5)
     plan["fit"] = data.get("fit", "crop")
@@ -328,6 +327,8 @@ def export(args):
     experimental = set(data.get("experimental",[]))
     if plan["composition"]["enabled"]:
         experimental.add("split")
+    if plan.get("panels"):
+        experimental.add("timed-panels")
     if plan["orientation"]=="landscape":
         experimental.add("landscape")
     if args.portrait_model or args.cutout or args.subject_effect:
@@ -363,8 +364,12 @@ def export(args):
             write(pack/"edit-brief.json",doc)
             applied=dict(applied_settings=effective,brief_fingerprint=brief.fingerprint(doc),
                          approval="preview" if args.preview else "approved" if approval else "auto")
-            if args.preview and settings["approval"]=="preview" and plan["frames"]==total_frames:
+            if args.preview and anchor is None and settings["approval"]=="preview" and plan["frames"]==total_frames:
                 write(pack/"approval.json",dict(key=key,video=file_id(pack/"video.mp4")))
+        if "excerpt" in plan:
+            applied["excerpt"]=plan["excerpt"]
+        if "panels" in plan:
+            applied["panels"]=plan["panels"]
         write(pack/"timeline.json", plan)
         write(pack/"edit.json", data)
         write(pack/"checks.json", dict(**applied,media=info, experimental=plan["experimental"], assets=plan["assets"], audio=plan["audio"], warnings=plan["warnings"], phone=plan.get("phone"),
@@ -519,7 +524,11 @@ def main():
             sub.add_argument("--portrait-model", type=Path, help="Local MODNet ONNX for subject separation")
             sub.add_argument("--cutout", action="store_true", help="Export the clean subject as an alpha MOV")
             sub.add_argument("--subject-effect", choices=SUBJECT_FX, help="Treat the full background")
-            sub.add_argument("--preview", type=float, help="First N seconds; use for composition review only")
+            sample=sub.add_mutually_exclusive_group()
+            sample.add_argument("--preview",type=float,help="First N seconds for composition review")
+            sample.add_argument("--preview-word",metavar="ID",help="Preview a retained word and its panel")
+            sub.add_argument("--before",type=float,help="Seconds before the word or panel (default 1)")
+            sub.add_argument("--after",type=float,help="Seconds after the word or panel (default 1)")
             sub.add_argument("--width", type=int, choices=[360,540,640,720,960,1080,1280,1920], default=1080,
                              help="Portrait width or landscape width (legacy short-edge presets accepted)")
     args = parser.parse_args()
@@ -588,7 +597,13 @@ def main():
                     require(file_id(source)==args.source_key,"ویدیوی پروژه تغییر کرده است. یک طرح تازه بسازید.")
                 args.source_info=dict(name=source.name,seconds=round(info["duration"],1))
                 saved=saved or brief.defaults(info,previous)
-                require(not getattr(args,"approve_preview",None) and getattr(args,"preview",None) is None,
+                args.manual_panels=("ranges" in (previous or {}).get("composition",{}) and
+                                    "panel_ranges" not in (previous or {}).get("settings",{}))
+                if (previous and not args.brief and not previous.get("settings") and
+                        previous.get("composition",{}).get("grouped") and saved["composition"]=="adaptive"):
+                    saved=dict(saved,group_panels=True)
+                require(all(getattr(args,k,None) is None for k in
+                            ("approve_preview","preview","preview_word","before","after")),
                         "تأیید و پیش‌نمایش را در صفحهٔ تعاملی انتخاب کنید.")
                 from intake import run
                 return run(args,saved,prepare,export)

@@ -287,6 +287,10 @@ def phone_sheet(plan, work, video):
     # Prioritize flagged frames and labeled inserts, then spread the remaining
     # samples across caption midpoints. Avoid near-duplicates when possible.
     candidates = [r["frame"] for r in report["flags"]]
+    for scene in plan.get("panels",[]):
+        candidates.extend(n for n in (scene["start_frame"]+scene["transition_frames"]//2,
+                                      scene["stop_frame"]-scene["transition_frames"]//2)
+                          if 0<=n<plan["frames"])
     for event in plan["events"]:
         if event["kind"] == "board" or event.get("label"):
             candidates.insert(0, int((event["start"]+event["end"])*FPS/2))
@@ -397,6 +401,46 @@ def check_voice(source, plan, work):
     return graph
 
 
+def moving_panels(graph,plan,base,width,height):
+    """Resize one uncropped speaker image. Text and media use the same frame clock."""
+    # The scale and overlay filters disagree on the initial value of n. Both use the
+    # same retimed PTS, so derive a zero-based frame number directly from t.
+    f=f"floor(t*{FPS}+0.5)"
+    edges={side:[] for side in ("left","right","top","bottom")}
+    active=[]
+    for r in plan["panels"]:
+        first,last=r["start_frame"],r["stop_frame"]-1
+        length=r["transition_frames"]
+        side=r["speaker_position"]
+        horizontal=side in ("left","right")
+        total=width if horizontal else height
+        size=total-2*round(total*r["speaker_percent"]/200)
+        u=f"clip(min({f}-({first})+1,{last}+1-{f})/{length},0,1)"
+        edges[side].append(f"({size//2}*(1-cos(PI*{u})))")
+        active.append(f"between({f},{first},{last})")
+
+    def extent(side):
+        return "2*round(("+"+".join(edges[side])+")/2)" if edges[side] else "0"
+    left,right,top,bottom=map(extent,("left","right","top","bottom"))
+    # A speaker on the left exposes a teaching area on the right, and vice versa.
+    sw=f"{width}-{left}-{right}"
+    sh=f"{height}-{top}-{bottom}"
+    x=f"(W-w+{right}-{left})/2"
+    y=f"(H-h+{bottom}-{top})/2"
+    px=f"if(gt({left},0),W-{left},if(gt({right},0),{right}-W,0))"
+    py=f"if(gt({top},0),H-{top},if(gt({bottom},0),{bottom}-H,0))"
+    graph.extend(["[presenter]split[wall2][person2]",
+                  f"[wall2]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                  f"crop={width}:{height},gblur=sigma=30,eq=brightness=-0.16[wall3]",
+                  f"color=color=0x092132:size={width}x{height}:rate={FPS},trim=end_frame={plan['frames']}[paint]",
+                  f"[wall3][paint]overlay=x='{px}':y='{py}'[matte2]",
+                  f"[person2]scale=w='{sw}':h='{sh}':eval=frame:force_original_aspect_ratio=decrease:"
+                  "force_divisible_by=2:flags=lanczos,setsar=1[fg2]",
+                  f"[matte2][fg2]overlay=x='{x}':y='{y}'[duo]",
+                  f"[{base}][duo]overlay=enable='{'+'.join(active)}'[composed]"])
+    return "composed"
+
+
 def render(source, folder, plan, work, width, out, portrait_model=None):
     staged = stage(folder, plan, work)
     wide = plan.get("orientation")=="landscape"
@@ -429,7 +473,7 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     boards = [i for i, e in enumerate(plan["events"]) if e["kind"] == "board"]
     # Split the retimed source before reframing so a board outside the portrait
     # window remains available at exactly the same instant, even after cuts.
-    panels = [e for e in plan["events"] if "panel" in e]
+    panels = plan.get("panels",[e for e in plan["events"] if "panel" in e])
     extra = [f"[detail{i}]" for i in boards] + (["[presenter]"] if panels else [])
     split = f",split={len(extra)+1}"+"".join(extra) if extra else ""
     graph = [f"[0:V:0]{timing}{split}[v]"]
@@ -445,7 +489,9 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
     base, first_insert = subject_filters(graph, plan, width, height)
     if first_insert == 4:
         cmd.extend(mask_input(work/"effects.gray"))
-    if panels:
+    if plan.get("panels"):
+        base=moving_panels(graph,plan,base,width,height)
+    elif panels:
         # Contain the original, retimed take in the speaker region, never the already cropped view.
         box = plan["speaker_box"]
         x,y,w,h = (pixels(box[k]) for k in ("x","y","w","h"))
@@ -482,12 +528,20 @@ def render(source, folder, plan, work, width, out, portrait_model=None):
                 cmd.extend(["-i", str(media)])
                 first, stop = window(e)
                 offset = round(e.get("offset",0)*FPS)
+                if media.suffix not in STILLS:
+                    offset+=e.get("skip_frames",0)
                 pad = ",tpad=stop_mode=clone:stop=-1" if media.suffix in STILLS else ""
                 feed = (f"[{first_insert+inserts}:V:0]setpts=PTS-STARTPTS,fps={FPS}{pad},"
                         f"trim=start_frame={offset}:end_frame={offset+stop-first},"
                         f"setpts=(N+{first})/({FPS}*TB),")
                 active = f"gte(n,{first})*lt(n,{stop})"
                 inserts += 1
+            if "content_box" in e:
+                first,_=window(e)
+                parent=next(r for r in panels if r["start_frame"]<=first<r["stop_frame"])
+                a=parent["start_frame"]+parent["transition_frames"]-1
+                b=parent["stop_frame"]-parent["transition_frames"]+1
+                active+=f"*gte(n,{a})*lt(n,{b})"
             box = e["box"]
             w, h = pixels(box["w"]),pixels(box["h"])
             x = pixels(box.get("x",(design_w-box["w"])/2))

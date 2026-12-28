@@ -104,8 +104,9 @@ def stage(root, plan, work):
             staged[key] = copy
         offset = e.get("offset",0)
         end = e["full_end"] if plan.get("preview") else e["end"]
-        first, stop = window(dict(e,end=end))
-        length = end-e["start"]
+        start=e.get("full_start",e["start"])
+        first, stop = window(dict(e,start=start,end=end))
+        length = end-start
         if row["kind"]=="still":
             require(offset==0,"offset برای عکس ثابت قابل استفاده نیست.")
         else:
