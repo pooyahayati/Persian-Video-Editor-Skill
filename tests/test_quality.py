@@ -33,7 +33,7 @@ EXAMPLES = [
 def project(text):
     raw = [dict(text=t, start=.25*i, end=.25*i+.2) for i,t in enumerate(text.split())]
     return dict(schema=1, source=dict(duration=6), words=transcript(raw,6), cuts=[], events=[],
-                style="educational", transcript_source="supplied")
+                style="educational", transcript_source="reviewed")
 
 
 class MarkTests(unittest.TestCase):

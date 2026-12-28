@@ -38,7 +38,7 @@ def test(args):
     dialogue, project = args.dest/"windows.json", args.dest/"project"
     dialogue.write_text(json.dumps(sections, ensure_ascii=False), encoding="utf8")
     cli("plan", args.source, project, "--model", args.model, "--dialogue", dialogue,
-        "--reference", args.reference, "--face-model", args.models/"face.onnx", "--auto-cues")
+        "--reference", args.reference, "--face-model", args.models/"face.onnx", "--auto-cues", "--reviewed")
     file = project/"edit.json"
     data = read(file)
     assert data["source"]["sha256"] == old

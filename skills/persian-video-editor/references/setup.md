@@ -6,13 +6,15 @@
 
 در نمونه‌ها، پوشه‌های مدل، رسانه و خروجی هم‌سطح پوشهٔ مهارت هستند. مسیرها را متناسب با رایانهٔ خود انتخاب کنید. پیش از باز کردن بسته، شناسهٔ صحت آن را با [راهنمای بررسی نسخه](release.md) تطبیق دهید.
 
+پس از نصب، [راهنمای صفحهٔ تعاملی](intake.md) را برای انتخاب تنظیمات و اجرای محلی بخوانید. صفحه با فرمان `--interactive` فعال می‌شود. به نصب سرویس، حساب کاربری یا باز کردن درگاه شبکهٔ عمومی نیاز ندارد.
+
 ## نصب از بستهٔ مهارت
 
 بستهٔ کوچک مهارت را در پوشه‌ای تازه باز کنید. اگر از قبل نسخه‌ای نصب شده، ابتدا نسخهٔ تازه را در پوشهٔ آزمایشی بررسی و نسخهٔ قبلی را حفظ کنید. در نمونهٔ زیر از پوشهٔ دریافت فایل شروع می‌کنید. فرمان‌ها نصب فعال را تغییر نمی‌دهند.
 
 ```powershell
 $trial = Join-Path $env:TEMP ("pve-" + [guid]::NewGuid())
-Expand-Archive -LiteralPath '.\persian-video-editor-1.0.0-rc.1.zip' -DestinationPath $trial
+Expand-Archive -LiteralPath '.\persian-video-editor-1.4.0.zip' -DestinationPath $trial
 Set-Location -LiteralPath (Join-Path $trial 'persian-video-editor')
 npm.cmd ci --ignore-scripts
 python -B -X utf8 scripts/pve.py doctor
@@ -55,7 +57,7 @@ npm ci --ignore-scripts
 python -B scripts/pve.py doctor
 ```
 
-The included font is local. The renderer launches its own headless browser profile and works offline. Rendering without vision and planning from --words without face detection use Python's standard library. The output is 30 fps portrait. The width flag accepts 360, 540, 720 or 1080 pixels. Small frames speed preview work.
+The included font is local. The renderer launches its own headless browser profile and works offline. Rendering without vision and planning from --words without face detection use Python's standard library. Output is 30 fps. Portrait widths are 360, 540, 720 and 1080. For landscape use 640, 960, 1280 or 1920. Legacy portrait sizes map to the equivalent short edge in landscape. The default long edge is 1920. Use a smaller preview first. See [split-screen settings](direction.md).
 
 ## Audio selection and migration
 
@@ -98,7 +100,7 @@ Obtain only the components you need after checking [upstream terms](../THIRD_PAR
 - [MODNet](https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx) as `portrait.onnx`, SHA-256 `07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9`.
 
 ```sh
-python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --face-model "../models/face.onnx" --auto-cues
+python -B scripts/pve.py plan "recording.mp4" "lesson" --words "words.json" --face-model "../models/face.onnx" --director suggest
 python -B scripts/pve.py render "lesson" --portrait-model "../models/portrait.onnx" --preview 10 --width 540
 ```
 

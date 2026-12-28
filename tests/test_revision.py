@@ -14,7 +14,7 @@ from timeline import compile_plan, transcript
 def draft(text, **fields):
     raw = [dict(w=s,s=i*.4,e=i*.4+.32) for i,s in enumerate(text.split())]
     p = dict(schema=1, source=dict(duration=20), style="educational", cuts=[], events=[],
-             words=transcript(raw,20), transcript_source="supplied")
+             words=transcript(raw,20), transcript_source="reviewed")
     return {**p,**fields}
 
 

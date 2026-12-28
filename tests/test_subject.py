@@ -14,7 +14,7 @@ def base(**options):
                       for i,t in enumerate("گام اول وارد شو.".split())],3)
     cue=dict(kind="subject",effect="blur",duration=1.,anchor="w1")
     return dict(schema=1,source=dict(duration=3),words=words,style="lecture",
-                events=[dict(cue,**options)],cuts=[],transcript_source="supplied")
+                events=[dict(cue,**options)],cuts=[],transcript_source="reviewed")
 
 
 class Subject(unittest.TestCase):

@@ -15,7 +15,7 @@ from timeline import transcript
 def draft(text, **overrides):
     rows = [dict(w=s,s=i*.5,e=i*.5+.42) for i,s in enumerate(text.split())]
     data = dict(schema=1, source=dict(duration=40), words=transcript(rows,40), cuts=[],
-                style="educational", events=[], transcript_source="supplied")
+                style="educational", events=[], transcript_source="reviewed")
     return {**data, **overrides}
 
 

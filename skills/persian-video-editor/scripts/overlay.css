@@ -5,9 +5,9 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
   font:750 53px/1.65 Vazir,sans-serif}
 .energetic main{--color:#ffe355;--card:rgba(20,15,37,.96)}
 .minimal main{--color:#eaf1ff;--card:rgba(18,23,29,.91)}
-#visual,#caption{position:absolute;left:0;right:0;margin:auto}
-#visual{top:225px;text-align:center}
-.top #visual{top:947px}
+:is(#visual,#aux),#caption{position:absolute;left:0;right:0;margin:auto}
+:is(#visual,#aux){top:225px;text-align:center}
+.top :is(#visual,#aux){top:947px}
 #caption{bottom:425px;max-width:818px;width:fit-content;background:var(--card);
   border-radius:31px;padding:13px 25px;box-shadow:0 12px 40px #0002;direction:rtl;
   justify-content:center;align-items:center;gap:0 16px;flex-wrap:wrap;font-size:56px}
@@ -47,7 +47,7 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
 .lower main{background:linear-gradient(180deg,transparent 61%,#08192555 67%,#081925 72%,#081925 82%,#07111d6b 96%)}
 .lower #caption{bottom:auto;top:76.7%;transform:translateY(-50%);max-width:888px;
  background:none;box-shadow:none;padding:0;gap:0 18px;font-weight:840;font-size:66px;line-height:1.55}
-.lower #visual:not(.behind){top:820px;height:497px;display:flex;align-items:end;justify-content:center}
+.lower :is(#visual,#aux):not(.behind){top:820px;height:497px;display:flex;align-items:end;justify-content:center}
 .lower .panel{margin:0;transform-origin:bottom;scale:var(--shrink,1)}
 .lower .chart{--shrink:.86}
 .illustration{display:flex;align-items:center;text-align:right;width:fit-content;
@@ -59,7 +59,7 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
 .icon{display:grid;place-items:center;flex:none;width:110px;height:110px;
  border-radius:31px;color:#071b28;background:var(--color);transform:scale(var(--enter))}
 .icon svg{width:69px;stroke:currentColor;fill:none;stroke-width:4.7;stroke-linecap:round;stroke-linejoin:round}
-#visual.behind{top:0;width:1080px;height:1920px;mask-size:100% 100%;
+:is(#visual,#aux).behind{top:0;width:1080px;height:1920px;mask-size:100% 100%;
  mask-repeat:no-repeat;transform:none!important}
 .backtitle{width:863px;margin:51px auto 0;font-size:174px;font-weight:900;line-height:1.35;
  color:#071b28;text-shadow:0 5px 0 var(--color),0 0 24px #ffffff42;white-space:nowrap;transform:scale(var(--enter))}
@@ -69,7 +69,7 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
  border-radius:50%;background:#102438;border:7px solid var(--color)}
 .orbit:before{left:-29px}
 .orbit:after{right:-29px}
-#visual.labeled{transform:none!important}
+:is(#visual,#aux).labeled{transform:none!important}
 .insertFrame{position:absolute;top:0;
  border-radius:0 0 24px 24px;box-shadow:0 0 0 3px #ffffff42,0 23px 42px #050e1859}
 .insertLabel{position:absolute;left:0;right:0;background:#081925;
@@ -93,3 +93,14 @@ main{width:1080px;height:1920px;position:absolute;top:0;left:0;transform-origin:
 .spotlight #caption{font-size:70px;font-weight:900;line-height:1.45}
 .spotlight .panel,.spotlight:not(.lower) #caption{border-radius:44px;box-shadow:0 9px 0 #120b20cc}
 .spotlight .keyword .label{font-size:82px;font-weight:900}
+
+/* Landscape and split panels use the same reference rectangles as the compositing pass. */
+.wide main{width:1920px;height:1080px}
+.wide #caption{bottom:86px;max-width:1512px}
+.wide.top #caption{top:74px;bottom:auto}
+.wide :is(#visual,#aux){top:98px}
+.wide.top :is(#visual,#aux){top:417px}
+.duo #caption{top:auto;background:#071a28dd;line-height:1.55}
+.duo :is(#visual,#aux){height:auto}
+.duo .panel{border:3px solid #ffffff2a}
+.divider{position:absolute;background:var(--color)}

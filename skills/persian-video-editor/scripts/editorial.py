@@ -1,7 +1,7 @@
 """Source-grounded editorial cues and word alignment for reviewed Persian dialogue."""
 import re
 
-from timeline import FPS, keep_map, norm, number, quantitative, require
+from timeline import FPS, UNITS, keep_map, norm, number, quantitative, require
 
 
 def attach_text(lines, tokens, offset, stop):
@@ -93,6 +93,9 @@ def negated(text):
     # Check individual tokens even when several spoken words were merged.
     for token in text.split():
         key = norm(token)
+        # نشون (نشان) is a noun, not the negative imperative نشو.
+        if key == "نشون":
+            continue
         if key in {"نه","بدون","هرگز","هیچ","نهتنها","نکن","نمی","نشد","نکرد","نده","نرو"}:
             return True
         if key.startswith(("نمی","نباید","نخواه","نذار","نفرست","نخور","نگیر","نباش","ندار")):
@@ -129,11 +132,11 @@ def describe(passage):
     text = " ".join(w["text"] for w in passage)
     keys = [norm(w["text"]) for w in passage]
     labels = []
-    if text.endswith(("؟", "?")) or any(k in {"چرا", "چطور", "آیا", "چگونه"} for k in keys):
+    tokens = [norm(t) for t in text.split()]
+    if text.endswith(("؟", "?")) or any(k in {"چرا", "چطور", "آیا", "چگونه", "چیه", "چیست", "کدام", "کدوم"} for k in tokens):
         labels.append("question")
     if negated(text) or any(k in {"بلکه", "اما", "دروغ", "اشتباه"} for k in keys):
         labels.append("contrast")
-    tokens = [norm(t) for t in text.split()]
     pairs = list(zip(tokens,tokens[1:]))
     if (any(k in {"اگر","اگه","شاید","ممکن","احتمالا","چنانچه","مگر","درصورتی","بهشرط","تاوقتی"}
             for k in tokens) or any(p in {("در","صورتی"),("به","شرط"),("تا","وقتی")} for p in pairs)):
@@ -141,11 +144,13 @@ def describe(passage):
     # Repeated wording may be intentional. Hold the graphic and keep the speech.
     if len(tokens)>=4 and len(tokens)%2==0 and tokens[:len(tokens)//2]==tokens[len(tokens)//2:]:
         labels.append("repetition")
-    if any(quantitative(w["text"]) for w in passage):
+    if any(quantitative(t) for t in tokens) or any(
+            t in {"یک","یه","دو","سه","چهار","پنج","شش","هفت","هشت","نه"} and u in UNITS
+            for t, u in pairs):
         labels.append("quantity")
     for label, tokens in (("example", {"مثلا", "مثال", "مثل", "نمونه", "مانند"}),
                           ("evidence", {"تحقیق", "پژوهش", "آمار"}),
-                          ("action", {"اول", "سپس", "مرحله", "تمرین", "یادگیری"}),
+                          ("action", {"اول", "ابتدا", "سپس", "مرحله", "گام", "قدم", "تمرین", "یادگیری"}),
                           ("conclusion", {"بنابراین", "نتیجه", "جمعبندی", "خلاصه", "پس"})):
         if any(k in tokens for k in keys):
             labels.append(label)
