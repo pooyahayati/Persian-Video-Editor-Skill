@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'unsafe-inline'; media-src 'self' file:; font-src data:; base-uri 'none'; form-action 'none'">
+<title>$title</title>
+<style>
+@font-face{font-family:Vazir;src:url(data:font/woff2;base64,$font) format('woff2');font-weight:100 900;font-display:swap}
+$css
+</style>
+</head>
+<body class="lessonBody $orientation">
+<header>
+  <div class="lessonBrand"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" fill="none">
+    <rect width="32" height="32" rx="10" fill="#0b6658"/>
+    <path d="M12 9L23 16L12 23Z" fill="#96f4d8"/><path d="M8 10v12" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  </svg>درس تعاملی</div>
+  <a href="video.mp4">تماشای ویدیو بدون پرسش <span aria-hidden="true">↗</span></a>
+</header>
+<h1><bdi dir="auto">$title</bdi></h1>
+<main>
+  <div class="screenArea">
+    <video src="video.mp4" controls preload="metadata" playsinline aria-label="ویدیوی درس" dir="ltr"></video>
+    <p id="mediaError" role="alert" hidden>ویدیو پخش نشد. بررسی کن که فایل <bdi dir="ltr">video.mp4</bdi> کنار صفحهٔ درس باشد و مرورگر بتواند آن را پخش کند.</p>
+    <noscript>برای پاسخ به پرسش‌ها، اجرای جاوااسکریپت مرورگر را فعال کن. ویدیو را می‌توانی همین‌جا ببینی.</noscript>
+  </div>
+  <aside aria-label="تمرین و متن درس">
+    <section id="questions" class="pveQuiz" aria-label="پرسش‌های درس" hidden></section>
+    <section class="transcript">
+      <h2>متن درس</h2>
+      <p>برای شنیدن هر بخش، روی متن آن بزن.</p>
+      <div id="lines"></div>
+    </section>
+  </aside>
+</main>
+<script type="application/json" id="lessonData">$data</script>
+<script>
+$script
+</script>
+<template id="licenses">$licenses</template>
+</body></html>

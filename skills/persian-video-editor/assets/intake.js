@@ -66,9 +66,10 @@ function paint(){
  by('play').setAttribute('aria-label',playing?'توقف نمونه':'پخش نمونه');
  by("splitOptions").hidden=f.side.disabled=f.ratio.disabled=!split;
  rangeOptions();
+ showLessonSettings(web);
  by("layoutHelp").textContent=split?'هنگام توضیح، گوینده '+fa(f.ratio.value)+'٪ از قاب را در '+f.side.selectedOptions[0].textContent+' می‌گیرد. پس از آن قاب دوباره کامل می‌شود.':'در این حالت تصویر گوینده در تمام قاب باقی می‌ماند.';
 
- by('helper').textContent=web?'خروجی وب، ویدیو را همراه با متن قابل کلیک نشان می‌دهد.':'این مثال فقط سبک و چیدمان را نشان می‌دهد. زمان توضیحات از گفتار اصلی انتخاب می‌شود.';
+ by('helper').textContent=web?'متن قابل کلیک و پرسش‌های انتخابی در صفحهٔ درس نمایش داده می‌شوند.':'این مثال فقط سبک و چیدمان را نشان می‌دهد. زمان توضیحات از گفتار اصلی انتخاب می‌شود.';
 }
 function stop(){playing=false;cancelAnimationFrame(frame)}
 
@@ -96,9 +97,14 @@ form.onchange=e=>{let key=e.target.name;
  if(['goal','channel','layout','ratio','cc','look','shape','side'].includes(key))go(6.8);
 };
 form.addEventListener("input",e=>{if(['target','phrases'].includes(e.target.name))configure()});
-form.onreset=()=>{manualLayout=false;chosenSide=false;setTimeout(()=>{restoreRanges({});configure();go(6.8)},0)};
+form.onreset=()=>{manualLayout=false;chosenSide=false;setTimeout(()=>{restoreRanges({});restoreQuestions({});configure();go(6.8)},0)};
 let result,share;
 form.onsubmit=e=>{e.preventDefault();stop();paint();let split=f.layout.value==='adaptive', web=f.channel.value==='web', preview=f.approval.value==='preview';
+ if(web&&(questionDraft||questionEdit!==-1)){
+   by('questionEditor').open=true;
+   questionMessage('برای ادامه، پرسش را ذخیره یا تغییر را لغو کن.',true);
+   by('saveQuestion').focus();return;
+ }
  if(split&&(pendingRange||editing!==-1||(f.shape.value==='portrait'&&ranges.some(r=>['left','right'].includes(r.speaker_position))))){
    by('rangeEditor').open=true;
    sayRange(pendingRange||editing!==-1?'تغییر بازه را ذخیره یا لغو کن.':'برای قاب عمودی، جایگاه‌های چپ و راست را تغییر بده.',true);
@@ -128,6 +134,11 @@ form.onsubmit=e=>{e.preventDefault();stop();paint();let split=f.layout.value==='
  embedded_captions:f.burnt.value,preserve_pauses:f.keepPauses.checked,sound_effects:fx,allow_zoom:!f.noZoom.checked,
  style:f.look.value,captions:f.cc.value,duration_policy:f.lengthMode.value,target_seconds:f.lengthMode.value==='target'?seconds():null,
  reference_intent:f.reference.value,direction:f.directionMode.value,phrases:manual?f.phrases.value.split('\n').map(s=>s.trim()).filter(Boolean):[]};
+ if(web&&questions.length){
+   result.questions=questions;
+   task+='\n'+fa(questions.length)+' پرسش زمان‌دار با بازخورد در صفحهٔ درس.';
+   for(const q of questions)task+='\n'+questionLabel(q)+' · '+q.prompt;
+ }else if(!web&&questions.length)task+='\nپرسش‌ها از تنظیمات این خروجی حذف می‌شوند.';
  if(split&&ranges.length){
    result.panel_ranges=ranges.map(r=>({...r}));
    task+='\n'+ranges.map(describeRange).join('\n');
@@ -230,6 +241,93 @@ by('saveRange').onclick=()=>{
  f.groupPanels.checked=false;
  showRanges();sayRange('بازه ثبت شد. زمان دقیق آن در پیش‌نمایش بررسی می‌شود.');
 };
+let questions=[],questionEdit=-1,questionDraft=false,removeQuiz;
+function showLessonSettings(web){
+ by('webChoices').hidden=!web;
+ by('noQuestions').hidden=web||!questions.length;
+ by('questionHint').hidden=!!session.words.length;
+ by('questionEditor').hidden=!session.words.length&&!questions.length;
+}
+function questionMessage(text,error=false){
+ by('questionStatus').textContent=text;
+ by('questionStatus').dataset.error=String(error);
+}
+function questionLabel(q){
+ const w=session.words.find(w=>w.id===q.after);
+ return w?'بعد از «'+w.text+'» در '+clockLabel(w.until)+' ثانیه':'شناسهٔ واژه · '+q.after;
+}
+function loadQuestion(index=-1){
+ questionEdit=index;questionDraft=false;
+ const q=questions[index];
+ const firstUnused=session.words.find(w=>!questions.some(item=>item.after===w.id));
+ by('questionWord').value=q?.after??firstUnused?.id??'';
+ by('questionText').value=q?.prompt??'';
+ for(let i=1;i<=4;i++)by('option'+i).value=q?.options[i-1]??'';
+ by('rightAnswer').value=q?.answer??'';
+ by('feedbackRight').value=q?.correct??'';
+ by('feedbackWrong').value=q?.incorrect??'';
+ by('saveQuestion').textContent=q?'ذخیرهٔ تغییر':'افزودن پرسش';
+ by('stopQuestion').hidden=!q;
+}
+function showQuestions(){
+ by('questionCount').textContent=questions.length?' · '+fa(questions.length)+' پرسش':'';
+ by('questionList').replaceChildren(...questions.map((q,i)=>{
+   const li=document.createElement('li'),text=document.createElement('bdi'),where=document.createElement('small');
+   where.textContent=questionLabel(q);text.textContent=q.prompt;
+   li.append(text,where);
+   for(const label of ['ویرایش','حذف']){
+     const b=document.createElement('button');b.type='button';b.className='plain';b.textContent=label;
+     b.setAttribute('aria-label',label+' پرسش '+fa(i+1));
+     b.onclick=()=>{
+       if(questionDraft){questionMessage('اول تغییر فعلی را ذخیره یا لغو کن.',true);return}
+       if(label==='ویرایش'){loadQuestion(i);questionMessage('');by('questionWord').focus()}
+       else{questions.splice(i,1);showQuestions();questionMessage('پرسش حذف شد.')}
+     };
+     li.append(b);
+   }
+   return li;
+ }));
+ loadQuestion();
+}
+function restoreQuestions(x){
+ questions=(x.questions||[]).map(q=>({...q}));
+ by('questionHint').textContent=session.command==='plan'?
+   'پس از ثبت طرح، پروژه را برای افزودن پرسش با واژه‌های گفتار باز کن.':
+   'برای انتخاب واژهٔ مکث، ابتدا پیش‌نمایش بساز. سپس از «اصلاح تنظیمات» پرسش‌ها را اضافه کن.';
+ const items=session.words.map(w=>new Option(w.text+' · '+clockLabel(w.until)+' ثانیه · '+w.id,w.id));
+ for(const q of questions)if(!session.words.some(w=>w.id===q.after))items.push(new Option(questionLabel(q),q.after));
+ by('questionWord').replaceChildren(...items);
+ by('questionEditor').open=!!questions.length;
+ questionMessage('');showQuestions();
+}
+by('questionFields').oninput=()=>{
+ questionDraft=true;by('stopQuestion').hidden=false;
+ questionMessage('برای ثبت پرسش، دکمهٔ ذخیره یا افزودن را بزن.');
+};
+by('stopQuestion').onclick=()=>{loadQuestion();questionMessage('تغییری ثبت نشد.')};
+by('saveQuestion').onclick=()=>{
+ const options=[1,2,3,4].map(i=>by('option'+i).value.trim());
+ while(options.length&&!options.at(-1))options.pop();
+ const q={after:by('questionWord').value,prompt:by('questionText').value.trim(),options,
+          answer:+by('rightAnswer').value,correct:by('feedbackRight').value.trim(),incorrect:by('feedbackWrong').value.trim()};
+ const reject=(id,message)=>{questionMessage(message,true);by(id).focus()};
+ if(!q.after||questions.some((item,i)=>i!==questionEdit&&q.after===item.after))
+   return reject('questionWord','برای هر پرسش یک واژهٔ پایان جداگانه انتخاب کن.');
+ const key=value=>normalized(value.normalize('NFC')).replace(/[\u200b-\u200f\ufeff]/g,'').trim().replace(/\s+/g,' ');
+ if(!key(q.prompt))return reject('questionText','متن پرسش را بنویس.');
+ if(options.length<2||options.some(item=>!key(item))||new Set(options.map(key)).size!==options.length)
+   return reject('option1','از گزینهٔ اول شروع کن و دست‌کم دو گزینهٔ متفاوت بنویس.');
+ if(!q.answer||q.answer>options.length)return reject('rightAnswer','شمارهٔ گزینهٔ درست را مشخص کن.');
+ if(!key(q.correct)||!key(q.incorrect))return reject(key(q.correct)?'feedbackWrong':'feedbackRight','بازخورد پاسخ درست و نادرست را بنویس.');
+ if(questionEdit<0){
+   if(questions.length>=20)return questionMessage('در هر درس حداکثر ۲۰ پرسش بگذار.',true);
+   questions.push(q);
+ }else questions[questionEdit]=q;
+ const index=q=>session.words.findIndex(w=>w.id===q.after);
+ questions.sort((a,b)=>index(a)-index(b));
+ showQuestions();questionMessage('پرسش در برنامهٔ تدوین ثبت شد.');
+ by('questionList').scrollIntoView({block:'nearest'});
+};
 function restore(x) {
  const fields={goal:x.goal,audience:x.viewer,channel:x.destination,takeaway:x.requested_takeaway,
  approval:x.approval,layout:x.composition,ratio:String(x.speaker_percent??50),shape:x.orientation,
@@ -245,6 +343,7 @@ function restore(x) {
  if(f.directionMode.value==='restricted'||x.notes||!x.allow_zoom||x.embedded_captions!=='unknown'||x.reference_intent!=='none')
    by('advanced').open=true;
  restoreRanges(x);
+ restoreQuestions(x);
  manualLayout=session.command==='render'||session.prefilled||!!result;chosenSide=manualLayout;
  configure();go(6.8);
 }
@@ -276,6 +375,7 @@ function listWords(){
  rangeInfo();
 }
 function resetProof(){
+ removeQuiz?.();removeQuiz=null;
  clipEnd=null;
  finder.value='';chooser.replaceChildren();
  video.pause();video.removeAttribute('src');video.load();
@@ -288,7 +388,7 @@ function mode(name){
  if(!by('outcome').hidden){
    const a=session.applied;
    by('effective').textContent='سبک '+styles[a.style].name+' · '+fa(Math.round(a.duration*10)/10).replace('.','٫')+' ثانیه · '+
-     fa(a.panel_count)+' نمای دونیمه · '+fa(a.sound_count)+' افکت صوتی';
+     fa(a.panel_count)+' نمای دونیمه · '+fa(a.sound_count)+' افکت صوتی'+(a.question_count?' · '+fa(a.question_count)+' پرسش':'');
    by('warnings').replaceChildren(...session.warnings.map(x=>{const el=document.createElement('li');el.textContent=x;return el}));
  }
  for(const key of ['close','apply','copy','next','summary'])by(key).hidden=!formMode;
@@ -322,6 +422,7 @@ async function run(action){
        video.onloadeddata=ok;video.onerror=()=>fail(new Error('پخش نمونه ممکن نشد. به تنظیمات برگردید.'));
        video.load();
      });
+     if(session.questions?.length)removeQuiz=mountQuestions(video,by('proofQuestions'),session.questions);
      by('approve').hidden=false;seen=true;
      by('wordReview').hidden=!session.words?.length;
      if(session.words?.length)listWords();
@@ -332,7 +433,7 @@ async function run(action){
      resetProof();
      status(session.state==='closed'?'خروجی نهایی ساخته نشد. اکنون می‌توانی صفحه را ببندی.':
        session.command==='plan'?'طرح و تنظیمات در پوشهٔ پروژه ذخیره شدند. اکنون می‌توانی صفحه را ببندی.':
-       'ویدیو در پوشهٔ خروجی پروژه ذخیره شد. اکنون می‌توانی صفحه را ببندی.\n'+'renders/'+session.folder);
+       'ویدیو در پوشهٔ خروجی پروژه ذخیره شد. '+(session.settings.destination==='web'?'برای دیدن درس، فایل lesson.html را کنار ویدیو باز کن.':'اکنون می‌توانی صفحه را ببندی.')+'\n'+'renders/'+session.folder);
    }
  }catch(err){
    status(err.message==='Failed to fetch'?'ارتباط محلی قطع شد. پیش از تلاش دوباره وضعیت پروژه را بررسی کن.':err.message,true);

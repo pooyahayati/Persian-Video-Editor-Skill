@@ -21,6 +21,8 @@ STATIC = Path(__file__).resolve().parents[1]/"assets"
 FILES = {"/":("intake.html","text/html; charset=utf-8"),
          "/form.css":("intake.css","text/css; charset=utf-8"),
          "/form.js":("intake.js","text/javascript; charset=utf-8"),
+         "/lesson.js":("lesson.js","text/javascript; charset=utf-8"),
+         "/lesson.css":("lesson.css","text/css; charset=utf-8"),
          "/font":("Vazirmatn-VF.woff2","font/woff2")}
 EXPIRES = 15*60
 
@@ -35,7 +37,8 @@ class Session:
         self.nonce=secrets.token_urlsafe(20)
         self.state="form"
         self.attached=False
-        self.catalog=[]
+        self.catalog=[dict(id=w["id"],text=w["text"],at=w["start"],until=w["end"])
+                      for w in getattr(args,"initial_words",[])]
         if args.command=="render" and (self.root/"edit.json").is_file():
             from excerpt import choices
             from timeline import build_timeline
@@ -67,7 +70,10 @@ class Session:
             timeline=self.movie.parent/"timeline.json"
             if self.state=="preview" and timeline.is_file():
                 from excerpt import choices
-                self.catalog=list(choices(json.loads(timeline.read_text(encoding="utf8"))))
+                plan=json.loads(timeline.read_text(encoding="utf8"))
+                self.catalog=list(choices(plan))
+                if plan.get("questions"):
+                    info["questions"]=plan["questions"]
             info.update(folder=self.movie.parent.name,applied=checks["applied_settings"],
                         warnings=checks["warnings"][:10],pending=len(checks["review_queue"]))
         if self.state in ("form","preview"):
@@ -206,7 +212,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def check_assets():
-    for name,_ in FILES.values():
+    names=[name for name,_ in FILES.values()]
+    for name in names+["lesson.html","OFL.txt","../LICENSE"]:
         file=STATIC/name
         require(file.is_file() and file.stat().st_size>0,"دارایی صفحهٔ تدوین پیدا نشد — "+name)
 

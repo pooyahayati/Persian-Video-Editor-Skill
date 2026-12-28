@@ -23,12 +23,16 @@ skills/persian-video-editor/assets/Vazirmatn-VF.woff2
 skills/persian-video-editor/assets/intake.css
 skills/persian-video-editor/assets/intake.html
 skills/persian-video-editor/assets/intake.js
+skills/persian-video-editor/assets/lesson.css
+skills/persian-video-editor/assets/lesson.html
+skills/persian-video-editor/assets/lesson.js
 skills/persian-video-editor/assets/styles.json
 skills/persian-video-editor/package-lock.json
 skills/persian-video-editor/package.json
 skills/persian-video-editor/references/direction.md
 skills/persian-video-editor/references/editing.md
 skills/persian-video-editor/references/intake.md
+skills/persian-video-editor/references/lesson.md
 skills/persian-video-editor/references/panels.md
 skills/persian-video-editor/references/release.md
 skills/persian-video-editor/references/setup.md
@@ -42,6 +46,7 @@ skills/persian-video-editor/scripts/direction.py
 skills/persian-video-editor/scripts/editorial.py
 skills/persian-video-editor/scripts/excerpt.py
 skills/persian-video-editor/scripts/intake.py
+skills/persian-video-editor/scripts/lesson.py
 skills/persian-video-editor/scripts/looks.py
 skills/persian-video-editor/scripts/media.py
 skills/persian-video-editor/scripts/media_tools.py
@@ -63,6 +68,7 @@ tests/field/templates/votes.xlsx
 tests/film.py
 tests/legacy_010.json
 tests/intake_browser.cjs
+tests/lesson_browser.cjs
 tests/motion.py
 tests/package_check.py
 tests/rehearse_upgrade.py
@@ -71,12 +77,14 @@ tests/release_070.py
 tests/release_110.py
 tests/release_120.py
 tests/release_130.py
+tests/release_140.py
 tests/release_beta.py
 tests/release_policy.py
 tests/smoke.py
 tests/test_110.py
 tests/test_120.py
 tests/test_130.py
+tests/test_140.py
 tests/test_direction.py
 tests/test_editor.py
 tests/test_field.py

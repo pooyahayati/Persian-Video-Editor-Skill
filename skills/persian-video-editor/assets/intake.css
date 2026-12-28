@@ -83,14 +83,14 @@ body .compact label.field{margin-bottom:6px}#styleHelp,#captionWarning,#duration
 @keyframes pulse{to{opacity:.17}}
 button:disabled,select:disabled{opacity:.62;cursor:default}
 #cancel,#cancelReview{color:#903525}#plan .actions,.actions{flex-wrap:wrap}
-#rangeEditor{background:#f4faf8;padding:10px 14px;border:1px solid #d6e5e2;border-radius:14px;margin:12px 0}
-#rangeEditor .rows{gap:12px}
-#rangeEditor summary{padding:5px 0}
-#rangeList{padding:0;list-style:none}
-#rangeList li{border:1px solid #c7dbd6;border-radius:12px;background:white;padding:8px 12px;margin:6px 0;overflow-wrap:anywhere;font-size:14px}
-#rangeList button{padding:4px 8px;min-height:36px;font-size:14px}
-#rangeStatus[data-error=true]{color:#932b18}
-#rangeStatus:empty{margin:0}
+:is(#rangeEditor,#questionEditor){background:#f4faf8;padding:10px 14px;border:1px solid #d6e5e2;border-radius:14px;margin:12px 0}
+:is(#rangeEditor,#questionEditor) .rows{gap:12px}
+:is(#rangeEditor,#questionEditor) summary{padding:5px 0}
+:is(#rangeList,#questionList){padding:0;list-style:none}
+:is(#rangeList,#questionList) li{border:1px solid #c7dbd6;border-radius:12px;background:white;padding:8px 12px;margin:6px 0;overflow-wrap:anywhere;font-size:14px}
+:is(#rangeList,#questionList) button{padding:4px 8px;min-height:36px;font-size:14px}
+:is(#rangeStatus,#questionStatus)[data-error=true]{color:#932b18}
+:is(#rangeStatus,#questionStatus):empty{margin:0}
 #groupChoice{margin-top:12px;line-height:1.9;align-items:flex-start}
 #groupChoice input{flex-shrink:0;margin-top:6px}
 #wordReview{margin:14px 0 8px;padding:8px 14px 10px;border:1px solid #cfe1dd;border-radius:16px;background:#f4faf8}
@@ -108,3 +108,13 @@ button:disabled,select:disabled{opacity:.62;cursor:default}
 #keepRow{margin-top:-6px;margin-bottom:12px}#cutInfo,#refUnavailable,#refNote{margin:0 0 14px}
 #phraseBox{margin:10px 0}#proof video:focus-visible{outline:3px solid #066648}
 @media(max-width:500px){#plan .actions{justify-content:space-around}#plan .primary{width:100%}}
+
+#intake #questionEditor .rows{gap:0 12px}
+#webChoices{margin:8px 0 16px}
+#questionEditor .field{margin-bottom:10px}
+#questionEditor textarea{min-height:64px}
+#questionEditor input,#questionEditor textarea{width:100%;min-width:0}
+#questionCount{color:var(--teal);font-size:14px}
+#proofQuestions{margin:12px 0}
+#questionList button{padding:6px;min-height:42px}
+#questionList small{display:block;color:var(--muted)}

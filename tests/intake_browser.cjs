@@ -9,9 +9,12 @@ const chrome = process.env.PVE_CHROME || process.env.CHROME_PATH ||
   .flatMap(root=>[root+'/Google/Chrome/Application/chrome.exe',root+'/Microsoft/Edge/Application/msedge.exe'])
   .concat(['/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'])
   .find(x=>fs.existsSync(x));
-const url = new URL(fs.readFileSync(0,'utf8').trim());
-assert.equal(url.hostname,'127.0.0.1');
-assert.equal(url.protocol,'http:');
+const offline=process.argv[2]==='offline';
+const url=offline ? require('node:url').pathToFileURL(process.argv[3]) : new URL(fs.readFileSync(0,'utf8').trim());
+if(!offline){
+  assert.equal(url.hostname,'127.0.0.1');
+  assert.equal(url.protocol,'http:');
+}
 (async()=>{
   const browser = await pp.launch({executablePath:chrome,headless:true,args:['--disable-background-networking']});
   try {
@@ -21,9 +24,16 @@ assert.equal(url.protocol,'http:');
     await page.setRequestInterception(true);
     page.on('request',req=>{
       const target = new URL(req.url());
-      if (target.origin===url.origin || target.protocol==='data:')return req.continue();
+      const allowed=offline ? [url.href,new URL('video.mp4',url).href].includes(target.href) : target.origin===url.origin;
+      if (allowed || target.protocol==='data:')return req.continue();
       errors.push('Non-local request');return req.abort();
     });
+    if(offline){
+      await page.setOfflineMode(true);
+      await require('./lesson_browser.cjs').offline(page,url);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     const check = async selector=>{
       try {
         await page.waitForFunction(s=>document.querySelector(s)||document.querySelector('#status.error'),{timeout:60000},selector);
@@ -43,6 +53,11 @@ assert.equal(url.protocol,'http:');
     assert.deepEqual(errors,[]);
     assert.equal(await page.$eval('#summaryBtn',el=>el.disabled),false);
     assert.equal(await page.$eval('select[name=reference]',el=>el.options[1].disabled),true);
+    if(process.argv[2]==='questions'){
+      await require('./lesson_browser.cjs').author(page,{choose,clickRadio,submit,check});
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv[2]==='resume'){
       assert.equal(await page.$eval('select[name=ratio]',el=>el.value),'60');
       assert.equal(await page.$eval('input[name=noZoom]',el=>el.checked),true);

@@ -1,6 +1,6 @@
 """Persian Video Editor. All media stays in the caller's project directory."""
 import argparse
-import brief
+import hashlib
 import html
 import json
 from pathlib import Path
@@ -10,6 +10,8 @@ import sys
 import tempfile
 import uuid
 
+import brief
+import lesson
 from excerpt import around, preview
 from direction import direct_project, legacy_cues, resolve_project
 from looks import BOOK, MOTIONS, checked_profile, color, resolve
@@ -111,6 +113,8 @@ def prepare(args):
         else:
             raw, issues, phrases = recognize(wav, args.model, read(args.dialogue) if args.dialogue else None)
         words = transcript(raw, info["duration"])
+        if getattr(args,"initial_words",None) is not None:
+            require(words==args.initial_words,"متن یا زمان واژه‌ها تغییر کرد. صفحه را دوباره باز کنید.")
         updates = refine(words, list(quiet_intervals(wav))) if args.snap_pauses else []
     if info["rotation"] % 180:
         info["width"], info["height"] = info["height"], info["width"]
@@ -161,7 +165,8 @@ def prepare(args):
         "framing" if args.face_model else None, "follow" if args.follow else None,
         "pause-snap" if args.snap_pauses else None, "quiet-cuts" if args.apply_quiet_cuts else None,
         "reference" if args.reference or args.profile else None) if flag]
-    data, _ = resolve_project(data)
+    data, planned = resolve_project(data)
+    lesson.schedule(settings,planned)
     if args.follow:
         print("Follow:", framing["follow_status"])
     folder.mkdir(parents=True)
@@ -262,6 +267,7 @@ def export(args):
     if args.command=="render" and args.reviewed_auto:
         data = direct_project(dict(data, transcript_reviewed=True),"auto")
     data, plan = resolve_project(data)
+    questions=lesson.schedule(settings,plan)
     if approval:
         require(settings and settings["approval"]=="preview" and args.preview is None,
                 "تأیید تنها برای خروجی نهایی در مسیر پیش‌نمایش معتبر است.")
@@ -270,7 +276,10 @@ def export(args):
         key=brief.approval_key(root,data,plan,args)
         if settings["approval"]=="preview":
             if approval:
-                brief.verify_preview(root,approval,key)
+                digest=None
+                if questions:
+                    digest=hashlib.sha256(lesson.page(plan,settings,questions).encode("utf8")).hexdigest()
+                brief.verify_preview(root,approval,key,digest)
             elif args.preview is None:
                 # A complete reduced-resolution proof includes late visuals and both transitions.
                 args=argparse.Namespace(**{**vars(args),"preview":max(1,plan["frames"]/FPS),"width":540})
@@ -336,6 +345,8 @@ def export(args):
     if (args.command=="render" and args.reviewed_auto) or any(
             e.get("origin") in ("director","auto-cues") for e in plan["events"]):
         experimental.add("auto-cues")
+    if questions:
+        experimental.add("lesson-questions")
     if plan.get("tracking"):
         experimental.add("follow")
     plan["experimental"] = sorted(experimental)
@@ -366,6 +377,15 @@ def export(args):
                          approval="preview" if args.preview else "approved" if approval else "auto")
             if args.preview and anchor is None and settings["approval"]=="preview" and plan["frames"]==total_frames:
                 write(pack/"approval.json",dict(key=key,video=file_id(pack/"video.mp4")))
+        if questions:
+            visible=lesson.in_window(questions,plan)
+            plan["questions"]=visible
+            applied["applied_settings"]["question_count"]=len(visible)
+            applied["lesson"]=dict(count=len(visible),total=len(questions),
+                                   stops=[dict(after=q["after"],at=q["at"]) for q in visible])
+            content=lesson.page(plan,settings,visible)
+            (pack/"lesson.html").write_bytes(content.encode("utf8"))
+            applied["lesson"]["sha256"]=file_id(pack/"lesson.html")
         if "excerpt" in plan:
             applied["excerpt"]=plan["excerpt"]
         if "panels" in plan:
@@ -381,7 +401,7 @@ def export(args):
             (pack/"captions.srt").write_text(srt(plan["captions"]), encoding="utf-8-sig")
         page=review_page(plan)
         (pack/"review.html").write_text(page, encoding="utf8")
-        if settings and settings["destination"]=="web":
+        if settings and settings["destination"]=="web" and not questions:
             title=html.escape(settings["requested_takeaway"] or "درس ویدیویی")
             (pack/"lesson.html").write_text(page.replace("بازبینی تدوین فارسی",title,2),encoding="utf8")
         target = dest/(plan["style"]+"-"+uuid.uuid4().hex[:8])
@@ -402,8 +422,9 @@ def doctor(args):
         print(tool, shutil.which(tool))
     from intake import check_assets
     check_assets()
-    run(["node","--check",str(HERE.parent/"assets/intake.js")],timeout=15)
-    print("Local intake assets and script syntax verified")
+    for script in ("intake.js","lesson.js"):
+        run(["node","--check",str(HERE.parent/"assets"/script)],timeout=15)
+    print("Local intake assets and script syntax verified, including the offline player")
     # Use the shipped overlay, local font and real encoders, even without models.
     with tempfile.TemporaryDirectory() as d:
         movie, output = Path(d)/"font.mov", Path(d)/"proof.mp4"
@@ -596,6 +617,8 @@ def main():
                 else:
                     require(file_id(source)==args.source_key,"ویدیوی پروژه تغییر کرده است. یک طرح تازه بسازید.")
                 args.source_info=dict(name=source.name,seconds=round(info["duration"],1))
+                if previous is None and args.words:
+                    args.initial_words=transcript(read(args.words),info["duration"])
                 saved=saved or brief.defaults(info,previous)
                 args.manual_panels=("ranges" in (previous or {}).get("composition",{}) and
                                     "panel_ranges" not in (previous or {}).get("settings",{}))

@@ -26,7 +26,7 @@ def choices(plan):
     for word in plan["words"]:
         a,b=boundaries(plan,word)
         yield dict(id=word["id"],text=labels.get(word["id"],word["text"]),
-                   start=a/FPS,end=b/FPS,at=word["start"])
+                   start=a/FPS,end=b/FPS,at=word["start"],until=word["end"])
 
 
 def around(plan,anchor,before=1.,after=1.):

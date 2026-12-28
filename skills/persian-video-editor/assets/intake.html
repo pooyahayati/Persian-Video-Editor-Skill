@@ -1,6 +1,7 @@
 <!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تدوینگر فارسی • پیش از تدوین</title>
-<link rel="stylesheet" href="/form.css"><script src="/form.js" defer></script></head>
+<link rel="stylesheet" href="/form.css"><link rel="stylesheet" href="/lesson.css">
+<script src="/lesson.js" defer></script><script src="/form.js" defer></script></head>
 <body><header><div class="brand"><div class="mark"><svg width="26" height="26" viewBox="0 0 32 32" fill="none"><rect x="5" y="3" width="22" height="26" rx="6" stroke="currentColor" stroke-width="2.6"/><path d="M5 18H27" stroke="currentColor" stroke-width="2.6"/><path d="M13 7L21 11.5L13 16Z" fill="#fff5df"/><path d="M11 23h10" stroke="#ffce72" stroke-width="2.5" stroke-linecap="round"/></svg></div>تدوینگر ویدیوهای فارسی</div><div class="badge">تدوین محلی · ۱٫۳٫۰</div></header>
 <div id="notice" role="alert" hidden></div>
 <main><form id="intake" autocomplete="off" inert>
@@ -14,10 +15,34 @@
 </div></fieldset>
 <div class="rows">
 <label class="field"><span class="lbl">مخاطب کیست؟</span><select name="audience"><option value="basic">تازه‌کارها</option><option value="general" selected>عموم مخاطبان</option><option value="advanced">مخاطبان حرفه‌ای</option></select></label>
-<label class="field"><span class="lbl">کجا پخش می‌شود؟</span><select name="channel"><option value="reel">ویدیوی کوتاه</option><option value="course">درس ویدیویی</option><option value="web">درس با متن قابل کلیک</option></select></label>
+<label class="field"><span class="lbl">کجا پخش می‌شود؟</span><select name="channel"><option value="reel">ویدیوی کوتاه</option><option value="course">درس ویدیویی</option><option value="web">درس مرورگری</option></select></label>
 </div>
 <label class="field"><span class="lbl">مخاطب در پایان چه چیزی یاد بگیرد یا انجام دهد؟ <span class="faint">اختیاری</span></span>
 <input id="message" name="takeaway" type="text" maxlength="160" placeholder="مثلاً بداند چه زمانی از هوش مصنوعی کمک بگیرد."></label>
+<p id="noQuestions" class="note" hidden>پرسش‌ها فقط در درس مرورگری ذخیره می‌شوند. با این مقصد از تنظیمات خروجی حذف می‌شوند.</p>
+<div id="webChoices" hidden>
+<p class="note">درس مرورگری، متن قابل کلیک دارد. اگر بخواهی، می‌توانی پخش را برای پرسش و بازخورد متوقف کنی. ویدیوی معمولی جداگانه پخش می‌شود.</p>
+<p class="note" id="questionHint" hidden></p>
+<details id="questionEditor" hidden>
+<summary>افزودن پرسش به درس <span id="questionCount"></span></summary>
+<ol id="questionList"></ol>
+<div id="questionFields">
+<label class="field"><span class="lbl">بعد از کدام واژه مکث کنیم؟</span><select id="questionWord"></select></label>
+<label class="field"><span class="lbl">متن پرسش</span><textarea rows="2" maxlength="240" id="questionText" placeholder="مثلاً برای مقایسهٔ دو ابزار چه چیزی را می‌سنجیم؟"></textarea></label>
+<div class="rows">
+<label class="field"><span class="lbl">گزینهٔ ۱</span><input type="text" dir="auto" maxlength="120" id="option1"></label>
+<label class="field"><span class="lbl">گزینهٔ ۲</span><input type="text" dir="auto" maxlength="120" id="option2"></label>
+<label class="field"><span class="lbl">گزینهٔ ۳ · اختیاری</span><input type="text" dir="auto" maxlength="120" id="option3"></label>
+<label class="field"><span class="lbl">گزینهٔ ۴ · اختیاری</span><input type="text" dir="auto" maxlength="120" id="option4"></label>
+</div>
+<label class="field"><span class="lbl">کدام گزینه درست است؟</span>
+<select id="rightAnswer"><option value="">انتخاب کن</option><option value="1">گزینهٔ ۱</option><option value="2">گزینهٔ ۲</option><option value="3">گزینهٔ ۳</option><option value="4">گزینهٔ ۴</option></select></label>
+<label class="field"><span class="lbl">بازخورد پاسخ درست</span><textarea rows="2" maxlength="240" id="feedbackRight"></textarea></label>
+<label class="field"><span class="lbl">راهنمای پاسخ نادرست</span><textarea rows="2" maxlength="240" id="feedbackWrong"></textarea></label>
+<div class="wordButtons"><button id="saveQuestion" class="primary" type="button">افزودن پرسش</button>
+<button id="stopQuestion" class="plain" type="button" hidden>لغو تغییر</button></div>
+</div>
+<p class="note" role="status" id="questionStatus"></p></details></div>
 <div class="rows compact">
 <label class="field"><span class="lbl">سبک تدوین</span><select name="look" aria-describedby="styleHelp"><option value="auto">پیشنهاد بر اساس هدف</option><option value="educational">آموزشی</option><option value="minimal">ساده</option><option value="energetic">پرریتم</option><option value="lecture">درس‌گفتار</option><option value="workshop">کارگاه</option><option value="documentary">مستند</option><option value="spotlight">برجسته</option></select></label>
 <label class="field"><span class="lbl">زیرنویس فارسی</span><select name="cc"><option value="synced">تأکید روی واژهٔ جاری</option><option value="simple">ساده و بدون تأکید</option><option value="sidecar">فقط فایل جداگانه</option><option value="none">بدون زیرنویس تازه</option></select></label></div>
@@ -114,6 +139,7 @@
 <p id="summary"></p><p id="next"></p>
 <div id="proof" hidden>
 <video id="video" controls playsinline preload="auto" aria-label="پیش‌نمایش ویدیوی شما"></video>
+<section id="proofQuestions" class="pveQuiz" aria-label="تمرین‌های درس" hidden></section>
 <fieldset id="wordReview" hidden><legend>بازبینی اطراف یک واژه</legend>
 <div class="wordFields">
 <label class="field"><span class="lbl">جست‌وجو در گفتار</span>

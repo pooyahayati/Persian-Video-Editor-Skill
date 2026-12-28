@@ -1,4 +1,8 @@
-# راهنمای ارزیابی نسخهٔ `1.3.0`
+# راهنمای ارزیابی نسخهٔ `1.4.0`
+
+## تغییرات نسبت به نسخهٔ `1.3.0`
+
+در [درس مرورگری](lesson.md) می‌توان بعد از واژه‌های مشخص پرسش گذاشت. اگر پرسشی وارد نکنید، صفحهٔ متنی قبلی را می‌گیرید. ویدیوی مستقل، صدای آن و صفحهٔ بازبینی از پاسخ‌ها تأثیر نمی‌گیرند. برای بازگشت به نسخهٔ قدیمی، نسخهٔ پشتیبان پروژه و تنظیمات پیش از افزودن پرسش را نگه دارید. نسخهٔ قبلی فیلد `questions` را نمی‌شناسد. درس ساخته‌شده با دو فایل خودش، بدون نصب مهارت قابل پخش است.
 
 ## تغییرات نسبت به نسخهٔ `1.2.0`
 
@@ -42,7 +46,7 @@
 
 ```powershell
 Get-FileHash -LiteralPath .\SHA256SUMS -Algorithm SHA256
-$zip = 'persian-video-editor-1.3.0.zip'
+$zip = 'persian-video-editor-1.4.0.zip'
 $rows = @(Get-Content -LiteralPath .\SHA256SUMS | Where-Object { $_.EndsWith("  $zip") })
 if ($rows.Count -ne 1 -or $rows[0] -notmatch '^[0-9a-f]{64}  ') { throw 'Invalid checksum entry' }
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $rows[0].Substring(0,64)) { throw 'Checksum mismatch' }

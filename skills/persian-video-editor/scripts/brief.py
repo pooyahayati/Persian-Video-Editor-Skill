@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import re
 import secrets
+import unicodedata
 
 from looks import BOOK, resolve
 from timeline import FPS, keep_map, norm, require
@@ -57,8 +58,42 @@ def text(value,limit):
     return value.strip()
 
 
+def question_key(value):
+    # Keep meaningful punctuation, e.g. C and C++, while comparing Persian spelling variants.
+    value=unicodedata.normalize("NFC",value).casefold().replace("ي","ی").replace("ى","ی").replace("ك","ک")
+    value=re.sub(r"[\u064b-\u065f\u200b-\u200f\ufeff]","",value)
+    value=re.sub(r"[۰-۹٠-٩]",lambda m:str(int(m[0])),value)
+    return " ".join(value.split())
+
+
+def validate_questions(rows):
+    require(isinstance(rows,list) and len(rows)<=20,"در هر درس حداکثر ۲۰ پرسش بگذارید.")
+    result=[]
+    used=set()
+    for row in rows:
+        require(isinstance(row,dict) and set(row)=={"after","prompt","options","answer","correct","incorrect"},
+                "فیلدهای پرسش را بررسی کنید.")
+        after=text(row["after"],96)
+        require(after and after==row["after"] and after not in used,
+                "برای هر پرسش یک واژهٔ پایان جداگانه انتخاب کنید.")
+        used.add(after)
+        options=row["options"]
+        require(isinstance(options,list) and 2<=len(options)<=4,"هر پرسش به ۲ تا ۴ گزینه نیاز دارد.")
+        options=[text(item,120) for item in options]
+        keys=[question_key(item) for item in options]
+        require(all(keys) and len(keys)==len(set(keys)),"گزینه‌ها باید متفاوت و غیرخالی باشند.")
+        require(type(row["answer"]) is int and 1<=row["answer"]<=len(options),
+                "شمارهٔ گزینهٔ درست را از یک تا تعداد گزینه‌ها انتخاب کنید.")
+        clean=dict(row,options=options)
+        for key in ("prompt","correct","incorrect"):
+            clean[key]=text(row[key],240)
+            require(question_key(clean[key]),"متن پرسش و بازخورد هر دو پاسخ را بنویسید.")
+        result.append(clean)
+    return result
+
+
 def validate(raw):
-    require(isinstance(raw,dict) and set(raw)-{"group_panels","panel_ranges"}==set(DEFAULTS),"فیلدهای فرم کامل یا معتبر نیستند.")
+    require(isinstance(raw,dict) and set(raw)-{"group_panels","panel_ranges","questions"}==set(DEFAULTS),"فیلدهای فرم کامل یا معتبر نیستند.")
     x = dict(raw)
     require(type(x.get("group_panels",False)) is bool and
             (not x.get("group_panels") or x["composition"]=="adaptive"),"نمای پیوسته به قاب دونیمه نیاز دارد.")
@@ -68,8 +103,9 @@ def validate(raw):
         from panels import validate_ranges
         require(not x.get("group_panels") and x["composition"]=="adaptive","فقط یک روش تنظیم بازه را انتخاب کنید.")
         validate_ranges(x["panel_ranges"],None,x["orientation"])
-        encoded=json.dumps(x,ensure_ascii=False,indent=4).encode("utf8")
-        require(len(encoded)<LIMIT-2048,"حجم تنظیمات زیاد است. تعداد بازه‌ها را کم کنید.")
+    if "questions" in x:
+        require(x["destination"]=="web","برای پرسش تعاملی، مقصد را روی درس مرورگری بگذارید.")
+        x["questions"]=validate_questions(x["questions"])
     for key in ("sound_effects","allow_zoom","preserve_pauses"):
         require(type(x[key]) is bool, "انتخاب نامعتبر در "+key)
     for key,size in (("notes",360),("requested_takeaway",160)):
@@ -95,6 +131,10 @@ def validate(raw):
             "عبارت خالی یا تکراری است.")
     require(bool(phrases)==(x["direction"]=="restricted"),"عبارت‌های دقیق گفتار را برای انتخاب محدود تعیین کنید.")
     x["phrases"]=phrases
+    if "panel_ranges" in x or "questions" in x:
+        saved=dict(schema=SCHEMA,source_sha256="0"*64,settings=x)
+        require(len(json.dumps(saved,ensure_ascii=False,indent=2).replace("\n","\r\n").encode("utf8"))+2<=LIMIT,
+                "حجم تنظیمات زیاد است. از تعداد پرسش‌ها یا بازه‌ها کم کنید.")
     return x
 
 
@@ -298,12 +338,16 @@ def approval_key(root,data,plan,args):
                             assets=file_id(assets) if assets.exists() else None))
 
 
-def verify_preview(root,name,key):
+def verify_preview(root,name,key,lesson_hash=None):
     from media_tools import file_id
     require(isinstance(name,str) and re.fullmatch(r"[a-z]+-[a-f0-9]{8}",name),"شناسهٔ پیش‌نمایش نامعتبر است.")
     path=root/"preview"/name
     require(path.resolve().parent==root/"preview","مسیر پیش‌نمایش نامعتبر است.")
     require((path/"approval.json").is_file(),"این نمونه کامل نیست. پیش‌نمایش کامل را دوباره بسازید.")
     proof=load(path/"approval.json")
+    if lesson_hash is not None:
+        lesson=path/"lesson.html"
+        require(lesson.is_file() and not lesson.is_symlink() and file_id(lesson)==lesson_hash,
+                "صفحهٔ پرسش‌ها تغییر کرده است. پیش‌نمایش تازه بسازید.")
     require(isinstance(proof,dict) and proof.get("key")==key and proof.get("video")==file_id(path/"video.mp4"),
             "طرح یا پیش‌نمایش تغییر کرده است. یک نمونهٔ تازه را بررسی کنید.")
