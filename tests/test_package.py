@@ -49,6 +49,15 @@ class ArchiveTests(unittest.TestCase):
             self.assertNotIn(user,str(err.exception))
         text_check("guide.md","../models/face.onnx https://example.org/a".encode())
 
+    def test_only_reviewed_readme_illustration(self):
+        image="docs/images/persian-video-editor.webp"
+        self.assertIn(image,REVIEWED)
+        with patch("release_policy.REVIEWED",{image}):
+            with self.assertRaisesRegex(ValueError,"Unreviewed README illustration"):
+                review({image:b"unreviewed replacement"},packages.SKILL)
+        with self.assertRaisesRegex(ValueError,"inventory"):
+            review(dict.fromkeys([*REVIEWED,"docs/images/extra.webp"],b""),packages.SKILL)
+
     def test_only_reviewed_workbooks(self):
         for name,expected in TEMPLATES.items():
             body=(Path(__file__).parent/"field"/"templates"/name).read_bytes()
