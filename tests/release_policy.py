@@ -14,6 +14,9 @@ REVIEWED = frozenset("""
 LICENSE
 README.md
 ROADMAP.md
+docs/commands.md
+docs/images/persian-video-editor.webp
+docs/verification.md
 skills/persian-video-editor/LICENSE
 skills/persian-video-editor/SKILL.md
 skills/persian-video-editor/THIRD_PARTY_NOTICES.md
@@ -107,6 +110,8 @@ TEMPLATES = {
     "votes.xlsx": "dd42836ce0bddc8f4d65cbcc4f7bd76f11e063c1e48b2638739ac2ede951aee1",
 }
 FONT = "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92"
+# The source archive includes one reviewed illustration. No user media is allowed.
+README_IMAGE = "11d9ad29022bf293e9fb81b6ac528d1acdef300c5574c1e152f10877b18baa5d"
 EXCLUSIONS = ["recordings and transcripts", "participant responses", "machine paths",
               "credentials and local settings", "model weights", "installed dependency trees",
               "working projects and generated media", "raw scanner output and caches"]
@@ -147,6 +152,8 @@ def review(files, skill):
         portable(name)
         if name==skill+"assets/Vazirmatn-VF.woff2":
             check(digest(body)==FONT, "Unreviewed font")
+        elif name=="docs/images/persian-video-editor.webp":
+            check(digest(body)==README_IMAGE, "Unreviewed README illustration")
         elif name.endswith(".xlsx"):
             check(TEMPLATES.get(name.rsplit("/",1)[1])==digest(body), "Workbook is not a blank reviewed template")
             with ZipFile(BytesIO(body)) as z:
